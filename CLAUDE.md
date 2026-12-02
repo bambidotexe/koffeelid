@@ -157,10 +157,11 @@ tail -f "$HOME/Library/Application Support/KoffeeLid/diagnostics.log"   # the pr
 - **The version lives in three places that must agree**, and `script/version.sh` is the only thing that writes
   them: `App/Info.plist` `CFBundleShortVersionString` (with `CFBundleVersion` rising beside it),
   `KoffeeLidCore.version` and its assertion in `Tests/KoffeeLidCoreTests/SmokeTests.swift`. **A local install
-  always builds and installs exactly the tree's version** — the same version production runs, until the next
-  publish. Publishing is the only thing that moves the version: `script/publish.sh <patch|minor|major>` bumps
-  the tree by that level, commits and pushes the bump before it builds anything, then releases exactly that
-  version. Nothing bumps it again afterward. The README test badge is a static shields.io URL.
+  always builds and installs exactly the tree's version.** Two things move it: `script/publish.sh
+  <patch|minor|major>`, which bumps the tree by that level, commits and pushes the bump before it builds
+  anything, then releases exactly that version; and a local bump the owner asks for (`version_set`, committed
+  on its own), which puts the tree and the installed copy ahead of the latest release. The next publish bumps
+  from the tree's version, so a version only installed locally is never released under its own number. The README test badge is a static shields.io URL.
 - App targets only build with `xcodebuild` (App Intents metadata, String Catalog, asset catalog). `swift build`
   covers `Sources/` only.
 - Treat compiler warnings as failures; the tree is warning-free. A `warning:` line from
@@ -395,11 +396,10 @@ The kernel mechanism: `PowerManager` opens an `IOPMrootDomain` user client and c
 
 ## Status
 
-- Version 1.2.0 committed and published (`App/Info.plist`, `KoffeeLidCore.version`, `SmokeTests`), and the
-  tree sits at exactly that: a local install always builds exactly the tree's own version, never one ahead of
-  production, and nothing bumps the tree again until the next `script/publish.sh <patch|minor|major>`.
-  1.2.0 was published without installing it: `/Applications/KoffeeLid.app` is still at **1.1.3**, so this Mac
-  can walk KoffeeLid updating itself to 1.2.0 (notification, update window, Install and Relaunch). The tree carries the manual update
+- The tree is at **1.2.1** (`App/Info.plist`, `KoffeeLidCore.version`, `SmokeTests`), bumped locally at the
+  owner's request and installed in `/Applications` by `script/install.sh`, ahead of the latest release,
+  **1.2.0**: 1.2.1 adds arming on the charger and is not published. The installed copy's update check reads
+  it as up to date until a newer release exists, and the next `script/publish.sh patch` releases 1.2.2. The tree carries the manual update
   check (Settings › Updates), the built-in-keyboard Fn rule with its Input Monitoring row and the physical-key
   requirement, the arrow-key fix, the "Show in menu bar" switch, "Quit KoffeeLid", the Uninstall group, the
   Icon Composer icon, the eight-page Settings window (its Health page second to last) with its macOS 15 target, and the automatic update (weekly
