@@ -66,6 +66,20 @@ enum MugShape {
         NSGraphicsContext.restoreGraphicsState()
     }
 
+    /// Clears whatever is drawn under `glyph` laid in `frame`, and `knockout` pt around its own outline,
+    /// rounded at every corner: the glyph's shape is stamped out on two rings of offsets around it, so a thin
+    /// glyph (the charger's bolt) keeps its shape on the cup instead of sitting in a square bite.
+    static func cutGlyphHole(_ glyph: NSImage, in frame: NSRect, knockout: CGFloat) {
+        var offsets = [NSPoint.zero]
+        for ring in [knockout / 2, knockout] {
+            for i in 0..<32 {
+                let a = CGFloat(i) * .pi / 16
+                offsets.append(NSPoint(x: cos(a) * ring, y: sin(a) * ring))
+            }
+        }
+        for o in offsets { glyph.draw(in: frame.offsetBy(dx: o.x, dy: o.y), from: .zero, operation: .destinationOut, fraction: 1) }
+    }
+
     /// Draws app icons in `frames` (front first), back to front, each in a hole cut for it.
     static func drawBadges(_ badges: [NSImage], frames: [NSRect], knockout: CGFloat) {
         for (badge, frame) in zip(badges, frames).reversed() {
