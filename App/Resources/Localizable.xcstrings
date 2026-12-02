@@ -361,6 +361,16 @@
         }
       }
     },
+    "Armed + screen on until unplugged or turned off manually": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activé + écran allumé tant que le Mac est branché ou désactivé manuellement"
+          }
+        }
+      }
+    },
     "Armed for one close": {
       "localizations": {
         "fr": {

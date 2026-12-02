@@ -1079,8 +1079,8 @@ final class KoffeeLidController {
         if standingBy { header += " · " + L("Standing by: external display") }
         m.addItem(withTitle: header, action: nil, keyEquivalent: "").isEnabled = false
         if chargerHoldsMode {
-            let hint = NSMenuItem(title: L("On while plugged in"), action: nil, keyEquivalent: "")
-            hint.attributedTitle = StatusItemController.chargerMenuTitle(L("On while plugged in"))
+            let hint = NSMenuItem(title: L("Armed + screen on until unplugged or turned off manually"), action: nil, keyEquivalent: "")
+            hint.attributedTitle = StatusItemController.chargerMenuTitle(L("Armed + screen on until unplugged or turned off manually"))
             hint.isEnabled = false
             m.addItem(hint)
         }

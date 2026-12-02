@@ -396,8 +396,9 @@ lid closes, only on the built-in display, and captures nothing while the lid res
   nothing else: every arming path that does not go through it (the gesture, the two shortcuts, auto-arm, the
   CLI, URLs, App Intents) and every armed behaviour work exactly as before; right-clicking to arm and the lid
   angle simply have no icon left to use.
-- **Menu.** Header with the mode; a greyed line "On while plugged in" with the bolt while the charger holds the
-  mode; a greyed line while the auto level holds, built from the kinds at work
+- **Menu.** Header with the mode; a greyed line "Armed + screen on until unplugged or turned off manually" with
+  the bolt while the charger holds the mode (the tooltip adds the shorter "On while plugged in" after the
+  mode); a greyed line while the auto level holds, built from the kinds at work
   rather than one string per combination: "Auto-armed while %@ works/work" (one/several agents), "…
   runs/run" when a command is among them, the names in `ActivityKind`'s order (Claude Code, Codex, Copilot,
   OpenCode, a command) joined ", " and a final " and "/" et " — "Auto-armed while Claude Code works", "Auto-armed
