@@ -307,10 +307,9 @@ overhang and drop are the constants beside it). The icons themselves, which carr
 (`badgesImage`, `MugShape.drawBadges`) in a view laid over the button on the image's own rect (`layoutBadges`,
 run at every render and every change of the button's frame), which lets clicks through. The item keeps the
 plain cup's size, so the cup never moves: the badges overflow it, to the right and below, into the item's own
-margin and the bar's. The charger's cup is the round-eyed one with one hole in the front badge's place
-(`StatusItemController.chargerMugImage`): not a square but the bolt's own shape, grown by `chargerKnockout`
-(1.25 pt) with rounded corners (`MugShape.cutGlyphHole`), and the bolt, a template image, lies in it in the same
-view. The icons come from `ActivityIcons` (the system's icon for the app, cropped to its rounded square so it fills the
+margin and the bar's. The charger's cup is the plain round-eyed one, nothing cut in it: the bolt
+(`chargerBadge`, a template image) lies in the same view where the front badge would, `chargerShift` (2 pt)
+further right (`chargerOrigin`), clear of the cup by about 1.3 pt. The icons come from `ActivityIcons` (the system's icon for the app, cropped to its rounded square so it fills the
 badge, cached per app), the apps from `ActivityBadge` in Core.
 
 **The app icon** is `App/Resources/AppIcon.icon`, an Icon Composer document (Xcode ships Icon Composer.app

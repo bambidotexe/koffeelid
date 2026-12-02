@@ -75,9 +75,8 @@ final class StatusItemController: NSObject {
     private func render() {
         guard let button = item.button else { return }
         let count = shownBadgeCount
-        button.image = count == 0 ? Self.mugImage(state: state.glyph)
-            : state == .auto ? Self.badgedMugImage(count: count, state: state.glyph)
-            : Self.chargerMugImage(state: state.glyph)
+        // The charger's bolt sits clear of the cup (`chargerOrigin`): its cup is the plain one, no hole cut.
+        button.image = state == .auto && count > 0 ? Self.badgedMugImage(count: count, state: state.glyph) : Self.mugImage(state: state.glyph)
         // The cup and the bolt are template images: the bar tints the cup, orange for the warning, and the bolt
         // follows it; the app badges keep their colours.
         button.contentTintColor = warning ? .systemOrange : nil
@@ -219,27 +218,13 @@ final class StatusItemController: NSObject {
         return image
     }
 
-    /// The bolt clears 1.25 pt of cup around its own outline, rounded at every corner: a thin glyph needs more
-    /// air than an app icon's square to read apart from the cup on a 2x bar, and a square hole would leave a
-    /// bite out of the cup around it.
-    static let chargerKnockout: CGFloat = 1.25
-
-    private static var chargerCache: [MugShape.State: NSImage] = [:]
-
-    /// The charger's cup: the cup of `state` with the bolt's own shape cut where the front badge goes
-    /// (`MugShape.cutGlyphHole`), so the bolt laid over it in the badge view sits in a hole that follows it.
-    /// A template image, the bar tints it; the charger's cup is the round-eyed one.
-    static func chargerMugImage(state: MugShape.State) -> NSImage {
-        if let cached = chargerCache[state] { return cached }
-        let layout = badgeLayout(count: 1)
-        let image = NSImage(size: layout.size, flipped: false) { _ in
-            MugShape.draw(in: layout.mug, state: state, ink: .black)
-            MugShape.cutGlyphHole(chargerImage(side: badgeSide, ink: .black), in: layout.frames[0], knockout: chargerKnockout)
-            return true
-        }
-        image.isTemplate = true
-        chargerCache[state] = image
-        return image
+    /// The bolt sits where the front badge would, `chargerShift` pt further right: clear of the cup by about
+    /// 1.3 pt, so the charger's cup is the plain round-eyed one with nothing cut.
+    static let chargerShift: CGFloat = 2
+    /// The bottom-left of the bolt's image, in the cup image's coordinates, as `badgeLayout(count:).origin`.
+    static var chargerOrigin: NSPoint {
+        let front = badgeLayout(count: 1).origin
+        return NSPoint(x: front.x + chargerShift, y: front.y)
     }
 
     /// The badges alone, the first in front, each in its hole: laid over the cup at `badgeLayout(count:).origin`.
@@ -272,7 +257,7 @@ final class StatusItemController: NSObject {
                                width: cup.size.width, height: cup.size.height)
         }
         // `origin` is measured from the cup image's bottom-left; the button's coordinates run from its top.
-        let origin = Self.badgeLayout(count: shownBadgeCount).origin
+        let origin = state == .auto ? Self.badgeLayout(count: shownBadgeCount).origin : Self.chargerOrigin
         let y = button.isFlipped ? imageRect.maxY - origin.y - image.size.height : imageRect.minY + origin.y
         badgeView.frame = NSRect(x: imageRect.minX + origin.x, y: y, width: image.size.width, height: image.size.height)
         // The badges overflow the item into its margin; the bar's views around the button clip to their

@@ -390,8 +390,8 @@ lid closes, only on the built-in display, and captures nothing while the lid res
   badge. An app that stops while another still works loses its badge at once; once nothing runs, the apps
   that last ran stay through the hold-off, so the cup still says why the Mac is armed, and go when the level
   drops. A manual mode always wins over the auto cup. The charger's Armed + screen on is the round-eyed cup
-  wearing a lightning bolt in the same corner, in the bar's own tint, the cup cleared around the bolt's own
-  outline with rounded corners (§ Arming on the charger). Orange = the
+  with a lightning bolt just off the same corner, clear of the cup, in the bar's own tint; the cup itself is
+  whole, the same as manual Armed + screen on (§ Arming on the charger). Orange = the
   kernel flag could not be cleared. Optional lid angle next to it. "Show in menu bar" off hides the cup and
   nothing else: every arming path that does not go through it (the gesture, the two shortcuts, auto-arm, the
   CLI, URLs, App Intents) and every armed behaviour work exactly as before; right-clicking to arm and the lid
