@@ -13,7 +13,7 @@ final class Preferences {
             "lidCloseSoundEnabled": true, "lidCloseSoundName": "blip-pop",
             "chargerUnplugSoundEnabled": true, "displayChangeSoundEnabled": true,
             "forceVolumeEnabled": true, "forceVolumeLevel": 0.6,
-            "lowBatteryDisarm": true, "lowBatteryDisarmPercent": 10,
+            "lowBatteryDisarm": true, "lowBatteryDisarmPercent": 10, "armOnCharger": false,
             "onboardingCompleted": false, "launchAtLogin": true, "showInMenuBar": true, "diagnosticsEnabled": true,
             "gestureActivationDegrees": 4.0, "gestureReverseCancelDegrees": 4.0, "gestureAngleOpen": 120.0,
             "hotKeyCode": UInt32(kVK_ANSI_L), "hotKeyModifiers": UInt32(controlKey | optionKey | cmdKey),
@@ -56,6 +56,8 @@ final class Preferences {
     }
     var forceVolumeEnabled: Bool { get { d.bool(forKey: "forceVolumeEnabled") } set { set("forceVolumeEnabled", newValue) } }
     var forceVolumeLevel: Float { get { d.float(forKey: "forceVolumeLevel") } set { set("forceVolumeLevel", min(1, max(0, newValue))) } }
+    /// Plugging in sets an Off manual mode to Armed + screen on; unplugging puts back to Off the mode the charger set (`ChargerArm`).
+    var armOnCharger: Bool { get { d.bool(forKey: "armOnCharger") } set { set("armOnCharger", newValue) } }
     var lowBatteryDisarm: Bool { get { d.bool(forKey: "lowBatteryDisarm") } set { set("lowBatteryDisarm", newValue) } }
     var lowBatteryDisarmPercent: Int { get { d.integer(forKey: "lowBatteryDisarmPercent") } set { set("lowBatteryDisarmPercent", newValue) } }
     var launchAtLogin: Bool { get { d.bool(forKey: "launchAtLogin") } set { set("launchAtLogin", newValue) } }

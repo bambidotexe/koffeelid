@@ -86,7 +86,8 @@ and calls `setMode`, `perform`, `resetEverything`, `sleepLockRuleChanged`.
 | `mode: ArmMode` (`off`, `armed`, `caffeinate`) | the manual choice |
 | `autoArmed` = `ActivityArmPolicy.isOn` | the auto level |
 | `state: ArmState` (`idle`, `armedWaitingClose`, `armedClosed`) | the session and the lid within it; `isArmed` ⇔ `state != .idle` ⇔ manual armed **or** auto level on |
-| `armSource: ArmSource?` (`menu`, `rightClick`, `shortcut`, `gesture`, `intent`, `url`, `cli`, `activity`) | who owns the current arm; `gesture` means a one-close arm |
+| `armSource: ArmSource?` (`menu`, `rightClick`, `shortcut`, `gesture`, `intent`, `url`, `cli`, `activity`, `update`, `charger`) | who owns the current arm; `gesture` means a one-close arm; `charger` means the charger holds the manual mode (`chargerHoldsMode`) |
+| `chargerArm: ChargerArm`, `chargerTimer` | the power source that counts, and the timer that lets a plug-in or unplug settle for `ChargerArm.settleSeconds` |
 | `externalDisplay`, `standingBy` = `isArmed && externalDisplay` | built-in-screen behaviours wait |
 | `reopenWatch: ReopenCancelWatch?` | alive from a gesture arm until the lid shuts |
 | `gestureHold: GestureArmHold` | keeps a one-close arm across the lid opening until login |
@@ -108,7 +109,8 @@ and calls `setMode`, `perform`, `resetEverything`, `sleepLockRuleChanged`.
 ### Entry points
 
 - `setMode(_:source:)` is the single entry point for a manual mode change. `.off` → `releaseManual`. From idle →
-  `arm(source:mode:)`. While armed and the target differs, or the arm is auto-only: switch in place (`mode`,
+  `arm(source:mode:)`. While armed and the target differs, or the arm is auto-only, or the charger holds the
+  mode (so choosing even the same mode makes it the chooser's): switch in place (`mode`,
   `armSource = source`, `reopenWatch = nil`, `gestureHold.clear()`, `applyCaffeinate()`); the kernel flag is
   not touched.
 - `perform(_:source:)` maps the arming verbs of a `DeepLink` onto `setMode` (`status` does nothing, `settings`
@@ -125,6 +127,11 @@ and calls `setMode`, `perform`, `resetEverything`, `sleepLockRuleChanged`.
   `releaseSleepLock()`; `releaseAssertions()`; restore brightness; `mode = .off`; `applyCaffeinate()`;
   `state = .idle`; `gesture.reset()`; `activityPolicy.suspend()`. Nothing returns early between the flag
   attempt and `state = .idle`.
+- `applyCharger(cause:)`: the power source counted (`chargerReading` → `ChargerArm.reading`/`tick`) or the
+  switch changed. `ChargerArm.action` → `.arm` is `setMode(.caffeinate, source: .charger)` on an Off manual
+  mode; `.release` is `releaseManual(source: .charger)`, only while `chargerHoldsMode`. `start()` gives it the
+  first reading last, after `restoreModeAfterUpdate()`, so an update's note wins and a Mac already plugged in
+  arms at launch.
 - `applyAuto(_:)`: the auto level changed. `.on` arms only an idle Mac (`arm(source: .activity)`; a refusal
   calls `armFailed()`). `.off(releaseManual:)` disarms only when `mode == .off`.
 - `shutdown()`: stops the activity monitor, the screen-lock observer, the built-in Fn reader and the timers; puts
@@ -163,12 +170,12 @@ The launch and quit clears are conditional because other lid-sleep utilities dri
 | Built-in keyboard's Fn key | `BuiltInFnKeyReader` | `IOHIDDeviceOpen` on the keyboard whose `Built-In` property is set (Input Monitoring), input values of the Fn element on the main run loop; reopened on `didBecomeActiveNotification`, `didWakeNotification` and from the permission row | read by `GestureController` |
 | Gesture | `GestureController` (`OptionGateFilter`, `LidProgressDriver`) | fed by `handleAngle` while `gestureWanted` | `handleGesture` |
 | Displays | `DisplayTopologyMonitor` | `didChangeScreenParametersNotification`, `CGGetOnlineDisplayList` | `remindIfClosed(.displaysChanged)`, then `handleDisplays` |
-| Battery | `BatteryMonitor` | `IOPSNotificationCreateRunLoopSource`, `IOPSCopyPowerSourcesInfo` | `handleBattery` (`LowBatteryPolicy`), then `remindIfClosed(.chargerUnplugged)` on the switch to battery |
+| Battery | `BatteryMonitor` | `IOPSNotificationCreateRunLoopSource`, `IOPSCopyPowerSourcesInfo` | `handleBattery` (`LowBatteryPolicy`), then `chargerReading` (`ChargerArm`), then `remindIfClosed(.chargerUnplugged)` on the switch to battery unless that unplug ends the charger's arm |
 | Thermal | `ThermalMonitor` | `ProcessInfo.thermalStateDidChangeNotification` | `handleThermal` |
 | Sleep behind the arm | `SleepInterruptionMonitor` | `NSWorkspace.willSleepNotification` while armed | `handleExternalSleep` (`SleepInterruptionPolicy`) |
 | Screen lock | `ScreenLockObserver` | `com.apple.screenIsLocked` / `…Unlocked`, `CGSessionCopyCurrentDictionary` | `applyGestureHold` |
 | Hot keys | `HotKeyController` | Carbon `RegisterEventHotKey` | `setMode` via `ModeCycle.nextOnShortcut` |
-| Status item | `StatusItemController` (`MugShape`; the auto-armed cup's badges from `ActivityIcons`) | `NSStatusItem` | `buildMenu`, `ModeCycle.nextOnRightClick` |
+| Status item | `StatusItemController` (`MugShape`; the auto-armed cup's badges from `ActivityIcons`; the charger's bolt, a template SF Symbol tinted like the bar) | `NSStatusItem` | `buildMenu`, `ModeCycle.nextOnRightClick` |
 | CLI | `CommandServer` | `DistributedNotificationCenter`, `dev.rubens.koffeelid.command` | `perform(_, source: .cli)` |
 | Activity | `ActivityMonitor` | journal tail, kqueue, registry reads | `handleActivity` |
 | Local input | `LocalInputMonitor` | `CGEventSource.secondsSinceLastEventType`, polled every 2 s during a hold-off | `checkLocalInput` |

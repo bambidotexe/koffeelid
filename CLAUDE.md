@@ -93,6 +93,7 @@ Paths are relative to `Sources/KoffeeLidCore` (`Core/`), `Sources/LidPlaneKit` (
 |---|---|---|
 | a mode, an arming path, a transition | `Core/ArmMode.swift` (`ModeCycle`), `Core/ArmingPolicy.swift`; `App/KoffeeLidController.swift` (`setMode`, `arm`, `disarm`, `perform`) | `functional.md` § Modes and arming; `architecture.md` § The coordinator |
 | the kernel flag, the sleep lock, assertions | `App/PowerManager.swift`, `App/SleepLock.swift`, `Core/SleepInterruptionPolicy.swift` (`SleepOverrideGuard`, `SleepLockSetup`); `KoffeeLidController.reapplyFlag` | `architecture.md` § The coordinator (kernel-flag ownership); `macOS.md` § Kernel lid-sleep flag, § Sleep lock; `pitfalls.md` § Sleep and the kernel flag |
+| arming on the charger | `Core/ChargerArm.swift` (when the power source counts, what it asks of the mode); `App/Preferences.swift` (`armOnCharger`); `KoffeeLidController.chargerReading`, `applyCharger`, `chargerHoldsMode`; the bolt in `App/StatusItemController.swift`; the Charger group of `App/UI/SettingsArmingPage.swift`; `script/install.sh` (`charger_mode`) | `functional.md` § Modes and arming (Arming on the charger); `architecture.md` § The coordinator |
 | a safety rail (battery, thermal, external sleep) | `Core/LowBatteryPolicy.swift`; `App/BatteryMonitor.swift`, `ThermalMonitor.swift`, `SleepInterruptionMonitor.swift`; `KoffeeLidController.handleBattery`, `handleThermal`, `handleExternalSleep` | `functional.md` § Power and safety rails |
 | lid closed / lid open, darkening, the reopen lock | `App/LidObserver.swift`, `InternalDisplayBrightnessController.swift`, `LidReopenLockController.swift`, `ScreenLockObserver.swift`; `Core/LidStateTransitionFilter.swift`, `ReopenLockDecision.swift`, `LidReopenLockRetryPolicy.swift`; `KoffeeLidController.handleLid` | `functional.md` § Lid closed, lid open; `pitfalls.md` § Displays and the lock |
 | the external-display stand-by | `App/DisplayTopologyMonitor.swift`; `KoffeeLidController.handleDisplays`, `standingBy` | `functional.md` § External display |
@@ -132,7 +133,7 @@ script/install.sh                                     # skill: macos-install-loc
 script/publish.sh <patch|minor|major> --notes=<file> [--install]  # skill: macos-publish-release. The same build, plus a version bump, tag, push, GitHub release; installs only with --install
 # -------------------------------------------------------------------------------------------------
 
-swift test                                            # KoffeeLidCore + LidPlaneKit unit tests (642); needs the Claude Code sandbox off, like xcodebuild
+swift test                                            # KoffeeLidCore + LidPlaneKit unit tests (656); needs the Claude Code sandbox off, like xcodebuild
 swift test --filter LidProgressDriverTests            # one test class
 swift test --filter LidProgressDriverTests/testArmsAfterActivationDegreesWithOption   # one test
 swift build                                           # libraries only; the app needs Xcode (below)
@@ -182,7 +183,7 @@ Five targets, dependency direction strictly downward. Full version in `docs/arch
 
 | Target | Kind | Depends on | Contents |
 |---|---|---|---|
-| `KoffeeLidCore` (`Sources/KoffeeLidCore`) | SwiftPM library, Foundation only | — | Every policy/state machine as a value type with injected time: `ArmMode`/`ModeCycle`, `ArmingPolicy`, `LidProgressDriver`, `OptionGateFilter`, `FnKeyReading`, `AngleSampleFilter`, `FoldTracker`, `AngleSmoother`, `FoldGeometry`, `ReopenCancelWatch`, `ReopenLockDecision`, `ClosedLidReminder`, `GestureArmHold`, `EffectParameters`, `VolumeOverridePolicy`/`LidSoundRoute`, `SleepInterruptionPolicy`/`SleepOverrideGuard`/`SleepLockSetup`, `CrashLoopGuard`, `PidFileRecord`/`AppSupport`, `DiagnosticFileWriter`, `DeepLink`, the update feature's `ReleaseVersion`/`LatestRelease`/`UpdateCheck`/`UpdateSchedule`/`UpdatePanel`/`UpdateSession`/`StagedUpdateCheck`/`UpdateInstallScript`/`DetachedProcess`/`UpdateResume`, `SettingsStatus`, the activity feature's `ActivityConstants`/`ActivityEvent`/`ActivityVerdict`/`ActivityTrim` (with `HookCall`)/`ActivitySessionStore` (with `rescueStamp`)/`ActivityJobStore`/`ShellJobLiveness`/`ActivityArmPolicy`/`ClaudeRegistryRecord`/`CodexRolloutTail`/`CodexThreadRecord`/`CodexDaemonRPC`/`WebSocketFrame`/`CopilotSessionState`/`CopilotTranscriptTail`/`CopilotHookFile`/`OpencodePlugin`/`FrenchElision`/`HookConfig`/`HookSettingsFile`/`CodexHookTrust`/`SHA256`/`ShellInit`/`ProcWalk`, the Health page's `Health`/`HealthRules`/`HealthReport`/`CrashReports`. **All logic tests live against it.** |
+| `KoffeeLidCore` (`Sources/KoffeeLidCore`) | SwiftPM library, Foundation only | — | Every policy/state machine as a value type with injected time: `ArmMode`/`ModeCycle`, `ArmingPolicy`, `ChargerArm`, `LidProgressDriver`, `OptionGateFilter`, `FnKeyReading`, `AngleSampleFilter`, `FoldTracker`, `AngleSmoother`, `FoldGeometry`, `ReopenCancelWatch`, `ReopenLockDecision`, `ClosedLidReminder`, `GestureArmHold`, `EffectParameters`, `VolumeOverridePolicy`/`LidSoundRoute`, `SleepInterruptionPolicy`/`SleepOverrideGuard`/`SleepLockSetup`, `CrashLoopGuard`, `PidFileRecord`/`AppSupport`, `DiagnosticFileWriter`, `DeepLink`, the update feature's `ReleaseVersion`/`LatestRelease`/`UpdateCheck`/`UpdateSchedule`/`UpdatePanel`/`UpdateSession`/`StagedUpdateCheck`/`UpdateInstallScript`/`DetachedProcess`/`UpdateResume`, `SettingsStatus`, the activity feature's `ActivityConstants`/`ActivityEvent`/`ActivityVerdict`/`ActivityTrim` (with `HookCall`)/`ActivitySessionStore` (with `rescueStamp`)/`ActivityJobStore`/`ShellJobLiveness`/`ActivityArmPolicy`/`ClaudeRegistryRecord`/`CodexRolloutTail`/`CodexThreadRecord`/`CodexDaemonRPC`/`WebSocketFrame`/`CopilotSessionState`/`CopilotTranscriptTail`/`CopilotHookFile`/`OpencodePlugin`/`FrenchElision`/`HookConfig`/`HookSettingsFile`/`CodexHookTrust`/`SHA256`/`ShellInit`/`ProcWalk`, the Health page's `Health`/`HealthRules`/`HealthReport`/`CrashReports`. **All logic tests live against it.** |
 | `LidPlaneKit` (`Sources/LidPlaneKit`) | SwiftPM library | Core | The lid-close effect: `EffectController` turns lid angles into a fold (`FoldTracker`, closing only, threshold-gated) and runs a capture session only while folded: `DesktopCapture` (ScreenCaptureKit) → `PlaneRenderer` (Metal, shader in `PlaneShader.swift`; `PlaneRemap.swift` is the same maths in Swift, the tested reference) inside `EffectOverlayPanel`. |
 | `KoffeeLid` (`App/Sources`) | Xcode app target | Core, LidPlaneKit | `KoffeeLidController` is the **only** object that mutates arming state (`setMode(_:source:)` is the entry point; `perform(_:source:)` runs CLI/URL verbs); every other file is a collaborator that reports events to it via closures. `HookInstaller` is a stateless helper used by the CLI client and the Settings window; `UpdateController` owns the update feature (the checks, the notification, the update window, Install and Relaunch) and never touches arming state: it quits the app through `NSApp.terminate`. UI under `App/Sources/UI`: the Settings window is an AppKit toolbar window (`SettingsWindow`) hosting eight SwiftUI pages built only from the kit in `SettingsKit.swift`, sharing one `SettingsModel`, the Health page second to last with its own `HealthCheck`; the four-page onboarding is programmatic AppKit; `PermissionCatalog` and `HookCatalog` are the single lists of grants and hooks, read by both. |
 | `KoffeeLidWatchdog` (`Watchdog/Sources/main.swift`) | Xcode tool, embedded in the app | Core | LaunchAgent that relaunches the app after an unclean exit (pid file present) and stands down otherwise. |
@@ -296,9 +297,13 @@ The kernel mechanism: `PowerManager` opens an `IOPMrootDomain` user client and c
    it is held across the lid opening and ends when the user logs back in (`GestureArmHold`; it falls back to
    ending at the reopen if no lock ever takes; while held the closes play the sound but no effect). Stillness is
    ignored while the modifier is physically held, for that cancel and for the plane's return to flat.
-   Every other source stays in its mode until changed; transitions are `ModeCycle`. The in-place
-   Armed ↔ Armed + screen on switch records `armSource = source`, so a one-close arm switched in place
-   becomes a manual arm. The screen always locks on reopen. The two shortcuts are fixed combos, each with its
+   The charger (`ArmSource.charger`, `ChargerArm`, off by default) sets an Off manual mode to Armed + screen
+   on when the Mac is plugged in and puts it back to Off when it is unplugged, only while it still holds the
+   mode (`chargerHoldsMode`: `armSource == .charger`); only a settled plug-in or unplug, the launch and its
+   switch act, never the standing state. Every other source stays in its mode until changed; transitions are
+   `ModeCycle`. The in-place Armed ↔ Armed + screen on switch records `armSource = source`, so a one-close
+   arm switched in place becomes a manual arm, and any choice over the charger's mode, the same mode
+   included, makes the mode the user's. The screen always locks on reopen. The two shortcuts are fixed combos, each with its
    own switch. **External display**: does not block; the mode and the kernel flag stay, but darken / sound /
    effect / lock-on-reopen and the gesture stand by (`standingBy`). **Low battery** (option on, on battery,
    ≤ threshold): hard no for every mode and source; unplugging below the threshold disarms.
@@ -320,7 +325,8 @@ The kernel mechanism: `PowerManager` opens an `IOPMrootDomain` user client and c
    `.activity`); the auto level dropping keeps the session if the manual mode is armed. Only the rails
    (battery, thermal, external sleep, reset, quit) end everything, through `disarm`, which also `suspend`s the
    level until the running work stops and something starts again (`armFailed` does the same for a blocked
-   arm). Caffeinate comes only from the manual side. The hold-off after the work ends is the longest among
+   arm). Caffeinate comes only from the manual side: the user's choice or the charger's, never the auto
+   level. The hold-off after the work ends is the longest among
    the kinds that ran; local keyboard or mouse input during it drops the level at once; "Disarm once
    finished" shortens it to a minute and releases the manual mode too. Timings in `ActivityConstants` were
    sized from recorded Claude Code sessions — retune only against evidence.
@@ -330,7 +336,8 @@ The kernel mechanism: `PowerManager` opens an `IOPMrootDomain` user client and c
     sleep lock (invariant 1): never `exit()` or a kill for an update. The helper touches nothing until the pid is
     gone, and the previous bundle is kept until the new version is seen running. The quit leaves the manual mode
     in `update-resume`, and the new version goes back to it through `setMode` if it starts within 2 min
-    (`UpdateResume`); nothing else may arm at launch. Install and Relaunch is refused
+    (`UpdateResume`; never a mode the charger holds); nothing else arms at launch but the auto level and the
+    charger, each by its own rule. Install and Relaunch is refused
     while quitting would sleep the Mac (`quitWouldSleepTheMac`: armed, lid closed, no external display).
     `script/install.sh` stays the way to install a build from this tree.
 
@@ -411,8 +418,13 @@ The kernel mechanism: `PowerManager` opens an `IOPMrootDomain` user client and c
   it back when it quits. Every grant row is titled what System Settings titles the switch, quoted from the
   system's tables, and **nothing in the app asks for a permission without a click**. The rules and the traps
   are in the `macos-building-onboarding` skill; read it before touching that window or any permission row.
-- `swift test` is green (642 distinct cases: 620 Core, 22 LidPlaneKit) and the Release build warning-free at this
+- `swift test` is green (656 distinct cases: 634 Core, 22 LidPlaneKit) and the Release build warning-free at this
   commit. The app target has no automated tests; `docs/manual-test-checklist.md` is its verification.
+- **Arming on the charger is in the tree and not walked on hardware** (Settings › Arming › Charger, off by
+  default). Its rule (`ChargerArm`: the 2 s settle, arm an Off mode, release only the charger's own) is
+  unit-tested; the coordinator's wiring, the bolt on the cup in a light and a dark bar, the menu line, the
+  closed-lid unplug that sleeps the Mac, and `script/install.sh` leaving the charger's mode to the new copy have
+  not been seen (`docs/manual-test-checklist.md` § Arming paths).
 - **Codex auto-arm is in the tree and not yet walked with the installed app.** What was checked on this Mac
   from the tree: Codex CLI 0.157.0's `hooks/list` reports for a probe hook the same twelve hashes
   `CodexHookTrust` computes, a trust written in the shape KoffeeLid writes is reported `trusted`, and one real

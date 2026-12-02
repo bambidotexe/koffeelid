@@ -1,8 +1,8 @@
 # What KoffeeLid does
 
 KoffeeLid is a macOS menu-bar app (bundle id `dev.rubens.koffeelid`, no Dock icon) that keeps a MacBook
-running with the lid closed. It can be armed by hand, for one close with a lid gesture, or by itself while
-Claude Code, Codex, Copilot, OpenCode or a terminal command is working. While armed it darkens the built-in panel when the lid shuts,
+running with the lid closed. It can be armed by hand, for one close with a lid gesture, by plugging in the
+charger, or by itself while Claude Code, Codex, Copilot, OpenCode or a terminal command is working. While armed it darkens the built-in panel when the lid shuts,
 plays a sound, shows a closing-only "the desktop stays upright behind the glass" effect, and locks the screen
 when the lid reopens. A `koffeelid` command line, `koffeelid://` URLs and App Intents drive the same modes.
 English and French; it looks for a newer release on GitHub by itself and installs one on request; no licensing.
@@ -34,9 +34,10 @@ the auto level holds it.** Neither changes the other.
 | `koffeelid arm \| off \| caffeinate \| toggle-armed \| toggle-caffeinate`, `koffeelid://<verb>`, App Intents | same transitions; `disarm` and `toggle` are accepted as aliases of `off` and `toggle-armed` |
 | Fn (Globe) + close the lid | arms **one close** (below); Option can replace Fn |
 | Claude Code, Codex, Copilot or OpenCode hooks / zsh snippet | raise the auto level (below) |
+| Plugging in the charger, with "Arm with the screen on while plugged in" on | sets the manual mode to Armed + screen on until the Mac is unplugged (below) |
 | An update's Install and Relaunch | the new version goes back to the manual mode that was on at the click (§ Updates) |
 
-Every manual source stays in its mode until changed. Switching Armed ↔ Armed + screen on happens in place;
+Every manual source but the charger stays in its mode until changed. Switching Armed ↔ Armed + screen on happens in place;
 the kernel flag is not touched. Choosing a manual mode over an auto-only arm makes the arm manual as well.
 
 **Off from the user** (menu, right-click, shortcut, CLI, URL, intent) sets the manual mode to Off. The session
@@ -48,6 +49,33 @@ ends unless the auto level is on, in which case the Mac stays armed by the auto 
 critical; the low-battery option is on, the Mac is on battery and the charge is at or below the threshold. A
 failed kernel-flag write refuses too. The user gets a "KoffeeLid did not arm" notification with the reason;
 the CLI prints `did not arm: …` and exits 1. An external display does not refuse an arm.
+
+### Arming on the charger
+
+Off by default ("Arm with the screen on while plugged in", Settings › Arming › Charger). Plugging in sets the
+manual mode to Armed + screen on, source `charger`; unplugging puts it back to Off, but only while the charger
+still holds it. It is the manual mode, not a level beside it: the cup, the menu's check mark, `koffeelid
+status` and the Health page's State all show Armed + screen on.
+
+| Event | What happens |
+|---|---|
+| Plugged in, manual mode Off | Armed + screen on, held by the charger. From an arm the auto level holds alone, the switch is in place |
+| Plugged in, manual mode Armed or Armed + screen on | nothing: the mode was chosen, and stays |
+| Unplugged while the charger holds the mode | Off. The auto level, if on, keeps the Mac armed; otherwise the session ends and a closed lid sleeps |
+| The user chooses a mode while the charger holds it (menu, right-click, shortcut, CLI, URL, intent), Armed + screen on included | the mode is the user's: unplugging leaves it, and Off stays Off until the next plug-in |
+| A rail, a reset or "Disarm once finished" ends the arm | Off until the next plug-in |
+| Launch, with the Mac plugged in | as a plug-in |
+| The switch turned on while plugged in | as a plug-in |
+| The switch turned off while the charger holds the mode | as an unplug |
+| The arm is refused (§ Arming can be refused) | the usual notification; nothing more until the next plug-in |
+
+Only these events act, never the standing state: an Off chosen while plugged in stays Off for as long as the
+Mac stays plugged in. A plug-in or an unplug counts once the new power source has held for 2 s
+(`ChargerArm.settleSeconds`), so a connector that drops for a moment or a dock that renegotiates its power
+changes nothing. Armed + screen on keeps the display from idle-sleeping and the Mac from locking itself while
+the lid is open (§ Modes and arming); with an external display on the charger, that display stays awake even
+with the lid closed. The log says `charger: plugged in (…); arming with the screen on` and `charger:
+unplugged; the charger's mode released`.
 
 ### The lid gesture (one-close arm)
 
@@ -298,7 +326,7 @@ the lid opens, but it does report that the displays changed. After any sound, th
 plays for 5 s (`ClosedLidReminder.quietSeconds`), so a dock unplugged with its displays and its charger plays once;
 display changes in the 5 s after the lid closes (`lidCloseSettleSeconds`) are the close itself and play nothing. Only
 the switch from the charger to the battery counts, not the charge dropping on battery. A low-battery disarm on the
-unplug plays nothing. The log says `closed-lid reminder: charger unplugged` or `… displays changed`.
+unplug plays nothing, and neither does an unplug that ends the charger's arm (§ Arming on the charger). The log says `closed-lid reminder: charger unplugged` or `… displays changed`.
 
 ## External display
 
@@ -361,12 +389,14 @@ lid closes, only on the built-in display, and captures nothing while the lid res
   icons are the installed apps' own, nothing is bundled: an app that is not installed gives no
   badge. An app that stops while another still works loses its badge at once; once nothing runs, the apps
   that last ran stay through the hold-off, so the cup still says why the Mac is armed, and go when the level
-  drops. A manual mode always wins over the auto cup. Orange = the
+  drops. A manual mode always wins over the auto cup. The charger's Armed + screen on is the round-eyed cup
+  wearing a lightning bolt in the same corner, in the bar's own tint (§ Arming on the charger). Orange = the
   kernel flag could not be cleared. Optional lid angle next to it. "Show in menu bar" off hides the cup and
   nothing else: every arming path that does not go through it (the gesture, the two shortcuts, auto-arm, the
   CLI, URLs, App Intents) and every armed behaviour work exactly as before; right-clicking to arm and the lid
   angle simply have no icon left to use.
-- **Menu.** Header with the mode; a greyed line while the auto level holds, built from the kinds at work
+- **Menu.** Header with the mode; a greyed line "On while plugged in" with the bolt while the charger holds the
+  mode; a greyed line while the auto level holds, built from the kinds at work
   rather than one string per combination: "Auto-armed while %@ works/work" (one/several agents), "…
   runs/run" when a command is among them, the names in `ActivityKind`'s order (Claude Code, Codex, Copilot,
   OpenCode, a command) joined ", " and a final " and "/" et " — "Auto-armed while Claude Code works", "Auto-armed
@@ -390,7 +420,7 @@ lid closes, only on the built-in display, and captures nothing while the lid res
   | Page | Groups |
   |---|---|
   | General | the app icon; Startup (launch at login, show in menu bar, and a note naming the way back to this window once the icon is hidden); Updates; Quit ("Quit KoffeeLid" is the menu's Quit: disarms, clears the kernel flag, releases the sleep lock, then exits); Uninstall (see below) |
-  | Arming | Lid gesture (the switch, the key to hold, the two travels); Menu bar and shortcuts (right-click, the two shortcuts); Low battery (the switch and its level) |
+  | Arming | Lid gesture (the switch, the key to hold, the two travels); Menu bar and shortcuts (right-click, the two shortcuts); Charger (the switch); Low battery (the switch and its level) |
   | Auto-Arm | While you work (the switch, what counts as running right now); Claude Code, Codex, Copilot (a warning while `disableAllHooks` turns its hooks off), OpenCode and Terminal (each hook's state, the button that sets it up or removes it, its waits) |
   | Lid Effect | Effect (the switch, and the Screen Recording grant while it is on); Lid angle (the live angle, the angle in the menu bar); When it starts; Look; Preview (reset to defaults, simulate a fold) |
   | Sound | Lid-close sound (the switch, the charger and display switches of the closed-lid reminders, and the clip as a pop-up menu: picking one plays it); Volume (the forced volume and its level) |
@@ -500,7 +530,8 @@ lid closes, only on the built-in display, and captures nothing while the lid res
   launch the app if needed and print the status line. `status` with the app not running prints `mode: off
   (KoffeeLid is not running)`. Exit codes: 0, 1 (`did not …`, no answer), 2 (usage). The status line reads,
   for example,
-  `mode: armed + screen on · auto-armed (activity) · lid: open · sleep lock: on · activity: 1 session working (Claude Code 1, Codex 0, Copilot 0, OpenCode 0), 0 commands`.
+  `mode: armed + screen on · auto-armed (activity) · lid: open · sleep lock: on · activity: 1 session working (Claude Code 1, Codex 0, Copilot 0, OpenCode 0), 0 commands`;
+  `set by the charger` follows the mode while the charger holds it.
 - **App Intents.** Arm, Arm + screen on, Turn Off, Toggle, Toggle screen on, Status.
 
 ## Settings and defaults
@@ -514,6 +545,7 @@ lid closes, only on the built-in display, and captures nothing while the lid res
 | Arming › Lid gesture | Arm after closing by / Cancel when reopened by | `gestureActivationDegrees` / `gestureReverseCancelDegrees` | 4° / 4° | 2–20° / 2–15° |
 | Arming › Menu bar and shortcuts | Right-click the menu bar icon to arm | `armWithRightClick` | on | |
 | Arming › Menu bar and shortcuts | Press ⌃⌥⌘L to arm, or to turn off / Press ⌃⌥⌘K to arm with the screen on, or to turn off | `armWithShortcut` / `armWithCaffeinateShortcut` | on / on | combos fixed: `hotKeyCode`, `hotKeyModifiers`, `caffeinateHotKeyCode`, `caffeinateHotKeyModifiers` have no UI |
+| Arming › Charger | Arm with the screen on while plugged in | `armOnCharger` | off | |
 | Arming › Low battery | Turn off when the battery runs low, Battery level | `lowBatteryDisarm`, `lowBatteryDisarmPercent` | on, 10 % | 5–50 % |
 | Auto-Arm › While you work | Arm while Claude Code, Codex, Copilot, OpenCode or a terminal command is running | `armOnActivity` | off | |
 | Auto-Arm › Claude Code / Codex / Copilot / OpenCode / Terminal | Stay armed after Claude Code finishes / Stay armed after Codex finishes / Stay armed after Copilot finishes / Stay armed after OpenCode finishes / Stay armed after a command finishes | `activityHoldOff.claude` / `activityHoldOff.codex` / `activityHoldOff.copilot` / `activityHoldOff.opencode` / `activityHoldOff.terminal` | 30 min / 30 min / 30 min / 30 min / 60 s | 1–120 min / 1–120 min / 1–120 min / 1–120 min / 10–600 s |
@@ -677,10 +709,10 @@ could not be put in place.", "The new version did not start, so the previous one
 version did not start and the previous one could not be put back. Download KoffeeLid again." An outcome older
 than 10 min was left behind by an install nobody is waiting on any more: it is logged and opens nothing. Quitting
 disarms, as every quit does, so the quit leaves a note of the manual mode that was on (`UpdateResume`; never a
-one-close gesture arm) and the new version goes back to that mode as it starts, through the same entry point
-and the same rails as an arm from the menu. The note is read once and removed; one older than 2 min (the Mac
-slept in between, the helper was held up) arms nothing. The auto level needs no note: it arms again by its own
-rule if work is running.
+one-close gesture arm, nor a mode the charger holds) and the new version goes back to that mode as it starts,
+through the same entry point and the same rails as an arm from the menu. The note is read once and removed; one
+older than 2 min (the Mac slept in between, the helper was held up) arms nothing. The auto level needs no note:
+it arms again by its own rule if work is running, and so does the charger while the Mac is plugged in.
 
 ## What KoffeeLid does not do
 

@@ -59,11 +59,15 @@ echo "installing $APP_NAME $VERSION" >&2
 # relaunch, because the build and the notarizing are already done by then.
 # ---------------------------------------------------------------------------------------------------------
 quit_would_sleep() { case "$1" in *"quitting would sleep the Mac"*) return 0 ;; *) return 1 ;; esac }
+charger_mode() { case "$1" in *"set by the charger"*) return 0 ;; *) return 1 ;; esac }
 
 # The manual mode to restore. The auto level is not one of these: it re-establishes itself at the next launch
-# from the activity journal, so it needs no putting back.
+# from the activity journal, so it needs no putting back. Nor is a mode the charger set: the new copy sets it
+# again at launch while the Mac is still plugged in, and putting it back from here would make it the user's,
+# which unplugging no longer ends.
 manual_mode() {
   case "$1" in
+    *"set by the charger"*) echo "" ;;
     *"mode: armed + screen on"*) echo caffeinate ;;
     *"mode: armed"*) echo arm ;;
     *) echo "" ;;
@@ -91,6 +95,7 @@ if [ -x "$DEST/Contents/MacOS/$APP_NAME" ]; then
   fi
 fi
 RESTORE="$(manual_mode "$STATUS")"
+CHARGER=0; if charger_mode "$STATUS"; then CHARGER=1; fi
 
 # ---------------------------------------------------------------------------------------------------------
 # The bundle that goes to /Applications is the one inside the disk image, so what is installed is exactly what
@@ -108,7 +113,7 @@ sleep 1
 # lock the session, so the lock is held here across them, under the same sudoers rule, and handed to the new
 # copy: its arm engages it again, with its own marker. Let go on the way out only if that copy is not armed.
 # ---------------------------------------------------------------------------------------------------------
-if [ -n "$RESTORE" ] && sleep_lock 1; then BRIDGE=1; echo "sleep lock held across the relaunch" >&2; fi
+if { [ -n "$RESTORE" ] || [ "$CHARGER" = 1 ]; } && sleep_lock 1; then BRIDGE=1; echo "sleep lock held across the relaunch" >&2; fi
 # Scoped to our own bundle path, never a bare process name.
 pkill -f "$DEST/Contents/MacOS/${APP_NAME}Watchdog" 2>/dev/null || true
 
@@ -146,13 +151,21 @@ fi
 open "$DEST"
 
 # The mode the owner was in goes back. The auto level needs nothing: a launch while a session is working arms
-# at once by itself.
-if [ -n "$RESTORE" ]; then
+# at once by itself, and so does the charger's mode while the Mac is plugged in.
+if [ -n "$RESTORE" ] || [ "$CHARGER" = 1 ]; then
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     "$DEST/Contents/MacOS/$APP_NAME" status >/dev/null 2>&1 && break
     sleep 1
   done
-  if "$DEST/Contents/MacOS/$APP_NAME" "$RESTORE" >/dev/null 2>&1; then
+  if [ -z "$RESTORE" ]; then
+    # `status` answers before the new copy is up; the charger's arm is seen only once that copy has started.
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      case "$("$DEST/Contents/MacOS/$APP_NAME" status 2>/dev/null || true)" in
+        *"mode: armed"*|*"auto-armed"*) break ;;
+      esac
+      sleep 1
+    done
+  elif "$DEST/Contents/MacOS/$APP_NAME" "$RESTORE" >/dev/null 2>&1; then
     echo "restored mode: $RESTORE" >&2
   else
     echo "WARNING: could not restore mode '$RESTORE' — the Mac is not armed. Set it from the menu." >&2

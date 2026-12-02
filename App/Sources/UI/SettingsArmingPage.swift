@@ -1,7 +1,8 @@
 import SwiftUI
 import KoffeeLidCore
 
-/// Every way to arm by hand, the lid gesture first, and the one rail the user sets: low battery.
+/// Every way to arm by hand, the lid gesture first, then arming on the charger, and the one rail the user
+/// sets: low battery.
 struct SettingsArmingPage: View {
     @ObservedObject var model: SettingsModel
 
@@ -42,6 +43,11 @@ struct SettingsArmingPage: View {
                                  HotKeyController.describe(code: model.prefs.caffeinateHotKeyCode,
                                                            modifiers: model.prefs.caffeinateHotKeyModifiers)),
                           isOn: model.binding(\.armWithCaffeinateShortcut))
+            }
+            SettingsGroup(title: L("Charger"),
+                          hint: L("Plugging in your Mac switches KoffeeLid to Armed + screen on, and unplugging it turns KoffeeLid off again, unless you picked a mode in between. Turned off while plugged in, it stays off until you plug in again."),
+                          notes: [L("Armed + screen on also keeps your Mac from locking itself when you walk away.")]) {
+                ToggleRow(L("Arm with the screen on while plugged in"), isOn: model.binding(\.armOnCharger))
             }
             SettingsGroup(title: L("Low battery"),
                           hint: L("On battery, at this level or below, KoffeeLid turns itself off and will not arm, so your Mac can sleep instead of running flat. Plugged in, nothing changes.")) {

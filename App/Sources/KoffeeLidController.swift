@@ -3,7 +3,7 @@ import ServiceManagement
 import KoffeeLidCore
 import LidPlaneKit
 
-enum ArmSource: String { case menu, rightClick, shortcut, gesture, intent, url, cli, activity, update }
+enum ArmSource: String { case menu, rightClick, shortcut, gesture, intent, url, cli, activity, update, charger }
 enum ArmState: Equatable { case idle, armedWaitingClose, armedClosed }
 
 @MainActor
@@ -49,8 +49,15 @@ final class KoffeeLidController {
     private var closedLidReminder = ClosedLidReminder()
     /// Keeps a one-close gesture arm alive across the lid opening, until the user logs back in.
     private var gestureHold = GestureArmHold()
-    /// How the current arm was requested. Option + close arms one close; every other source stays armed until disarmed.
+    /// How the current arm was requested. Option + close arms one close; the charger holds the mode it set until
+    /// the Mac is unplugged; every other source stays armed until disarmed.
     private(set) var armSource: ArmSource?
+    /// "Arm with the screen on while plugged in": the power source that counts, and the timer that lets a change
+    /// settle (`ChargerArm`).
+    private var chargerArm = ChargerArm()
+    private var chargerTimer: Timer?
+    /// The manual mode is the charger's: it set it, and nobody has chosen a mode since. Unplugging puts it back to Off.
+    var chargerHoldsMode: Bool { isArmed && armSource == .charger }
     private let brightness = InternalDisplayBrightnessController()
     private let lock = LidReopenLockController()
     private let screenLock = ScreenLockObserver()
@@ -83,7 +90,8 @@ final class KoffeeLidController {
     private var isStarted = false
     /// When the update's Install and Relaunch asked the app to quit. A quit that follows within
     /// `updateQuitWindow` leaves the manual mode for the version the helper starts (`UpdateResume`); any other
-    /// quit leaves nothing, and neither does a one-close gesture arm, which is no manual mode.
+    /// quit leaves nothing, and neither does a one-close gesture arm, which is no manual mode, nor a mode the
+    /// charger holds, which the charger sets again at launch while the Mac is still plugged in.
     var updateInstallRequestedAt: Date?
     private static let updateQuitWindow: TimeInterval = 30
 
@@ -182,8 +190,11 @@ final class KoffeeLidController {
         battery.onChange = { [weak self] b in
             guard let self else { return }
             let unplugged = closedLidReminder.powerSource(b)
+            // An unplug that ends the charger's arm says nothing: the Mac is about to sleep, not to stay awake.
+            let chargerEndsTheArm = chargerHoldsMode && !autoArmed
             handleBattery(b)
-            if unplugged { remindIfClosed(.chargerUnplugged) }
+            chargerReading(b)
+            if unplugged, !chargerEndsTheArm { remindIfClosed(.chargerUnplugged) }
         }
         battery.start()
         thermal.onChange = { [weak self] t in self?.handleThermal(t) }; thermal.start()
@@ -215,6 +226,7 @@ final class KoffeeLidController {
         activity.onChange = { [weak self] snapshot in self?.handleActivity(snapshot) }
         activity.start()
         restoreModeAfterUpdate()
+        chargerReading(battery.current)           // the first reading counts at once: already plugged in arms now
     }
 
     /// Install and Relaunch quits an armed app like any quit, and the user who clicked it expects the app back
@@ -233,11 +245,12 @@ final class KoffeeLidController {
     }
 
     func shutdown() {
-        if let asked = updateInstallRequestedAt, Date().timeIntervalSince(asked) < Self.updateQuitWindow, mode != .off, armSource != .gesture {
+        if let asked = updateInstallRequestedAt, Date().timeIntervalSince(asked) < Self.updateQuitWindow, mode != .off,
+           armSource != .gesture, armSource != .charger {
             try? UpdateResume(mode: mode, writtenAt: Date()).contents.write(to: AppSupport.updateResumeURL, atomically: true, encoding: .utf8)
             log.log("update: mode \(mode.rawValue) noted for the new version")
         }
-        activity.stop(); activityTimer?.invalidate(); inputTimer?.invalidate()
+        activity.stop(); activityTimer?.invalidate(); inputTimer?.invalidate(); chargerTimer?.invalidate()
         screenLock.stop(); builtInFn.stop()
         fnReaderObservers.forEach { NotificationCenter.default.removeObserver($0); NSWorkspace.shared.notificationCenter.removeObserver($0) }; fnReaderObservers = []
         flagRetryTimer?.invalidate(); flagRetryTimer = nil
@@ -300,7 +313,9 @@ final class KoffeeLidController {
         guard isStarted else { log.log("ignored setMode(\(target.rawValue), \(source.rawValue)) before start"); return .blocked(.disabled) }
         if target == .off { releaseManual(reason: source.rawValue, source: source); return .allowed }
         if !isArmed { return arm(source: source, mode: target) }
-        if mode != target || armSource == .activity {   // a user choice over an auto-only arm makes it manual too
+        // A choice over an auto-only arm makes it manual too; a choice over the charger's mode, even the same
+        // mode, makes the mode the chooser's, so unplugging leaves it.
+        if mode != target || armSource == .activity || armSource == .charger {
             log.log("mode \(mode.rawValue) → \(target.rawValue) (\(source.rawValue))")
             mode = target
             armSource = source
@@ -352,6 +367,7 @@ final class KoffeeLidController {
     /// One line for the CLI, Shortcuts and the log: `mode: armed + screen on · lid: open · standing by (external display)`.
     func statusLine() -> String {
         var parts = ["mode: " + (mode == .caffeinate ? "armed + screen on" : mode.rawValue)]
+        if chargerHoldsMode { parts.append("set by the charger") }
         if autoArmed, isArmed { parts.append("auto-armed (activity)") }
         if activityPolicy.disarmOnce { parts.append("disarm once finished: pending") }
         if let closed = lidObserver?.isClosed { parts.append("lid: " + (closed ? "closed" : "open")) }
@@ -964,6 +980,47 @@ final class KoffeeLidController {
         scheduleActivityTick()
     }
 
+    // MARK: charger
+
+    /// Every power-source reading. A change counts once it has held `ChargerArm.settleSeconds`; the timer
+    /// catches the end of that wait when no further reading arrives.
+    private func chargerReading(_ b: BatteryState?) {
+        if chargerArm.reading(b, at: ProcessInfo.processInfo.systemUptime) != nil { applyCharger(cause: "power source") }
+        scheduleChargerTick()
+    }
+
+    private func scheduleChargerTick() {
+        chargerTimer?.invalidate(); chargerTimer = nil
+        guard let due = chargerArm.deadline else { return }
+        let t = Timer(timeInterval: max(0, due - ProcessInfo.processInfo.systemUptime), repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                if self.chargerArm.tick(at: ProcessInfo.processInfo.systemUptime) != nil { self.applyCharger(cause: "power source") }
+                self.scheduleChargerTick()
+            }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        chargerTimer = t
+    }
+
+    /// The power source counted, or the switch changed: plugged in, an Off manual mode becomes Armed + screen
+    /// on; unplugged or switched off, the mode the charger set goes back to Off (the auto level, if on, keeps the
+    /// Mac armed). Only these events act, so an Off chosen while plugged in stays Off until the next plug-in.
+    private func applyCharger(cause: String) {
+        guard isStarted, let plugged = chargerArm.pluggedIn else { return }
+        switch ChargerArm.action(pluggedIn: plugged, enabled: prefs.armOnCharger, mode: mode, chargerHoldsMode: chargerHoldsMode) {
+        case .arm?:
+            log.log("charger: plugged in (\(cause)); arming with the screen on")
+            if case .blocked = setMode(.caffeinate, source: .charger) { log.log("charger: arm blocked; waiting for the next plug-in") }
+        case .release?:
+            let reason = plugged ? "charger switch off" : "unplugged"
+            log.log("charger: \(reason); the charger's mode released")
+            releaseManual(reason: reason, source: .charger)
+        case nil:
+            break
+        }
+    }
+
     // MARK: preferences
 
     private func preferenceChanged(_ key: String) {
@@ -981,6 +1038,9 @@ final class KoffeeLidController {
             activity.jobArmAfterSeconds = prefs.activityJobArmAfterSeconds
             if key == "armOnActivity" { log.log(prefs.armOnActivity ? "auto-arm enabled" : "auto-arm disabled"); handleActivity(activity.snapshot) }
             scheduleActivityTick()
+        case "armOnCharger":
+            log.log(prefs.armOnCharger ? "charger arm enabled" : "charger arm disabled")
+            applyCharger(cause: "switch")
         default: break
         }
     }
@@ -1006,6 +1066,7 @@ final class KoffeeLidController {
         // The glyph is the one place the auto-arm shows: a manual arm (any other source) always wins over it.
         statusItem.state = mode != .off ? (mode == .caffeinate ? .caffeinate : .armed) : (isArmed && autoArmed ? .auto : .off)
         statusItem.badges = ActivityIcons.icons(for: currentAutoBadges())
+        statusItem.charger = chargerHoldsMode
         statusItem.warning = flagClearPending
         statusItem.standingBy = standingBy
     }
@@ -1017,6 +1078,12 @@ final class KoffeeLidController {
         var header = "KoffeeLid — " + StatusItemController.title(for: mode)
         if standingBy { header += " · " + L("Standing by: external display") }
         m.addItem(withTitle: header, action: nil, keyEquivalent: "").isEnabled = false
+        if chargerHoldsMode {
+            let hint = NSMenuItem(title: L("On while plugged in"), action: nil, keyEquivalent: "")
+            hint.attributedTitle = StatusItemController.chargerMenuTitle(L("On while plugged in"))
+            hint.isEnabled = false
+            m.addItem(hint)
+        }
         if autoArmed, isArmed {
             let hint = NSMenuItem(title: autoArmHint(), action: nil, keyEquivalent: "")
             hint.attributedTitle = StatusItemController.menuTitle(autoArmHint(), badges: ActivityIcons.icons(for: currentAutoBadges()))

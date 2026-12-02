@@ -321,6 +321,16 @@
         }
       }
     },
+    "Arm with the screen on while plugged in": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activer avec l’écran allumé sur secteur"
+          }
+        }
+      }
+    },
     "Armed": {
       "localizations": {
         "fr": {
@@ -337,6 +347,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Activé + écran allumé"
+          }
+        }
+      }
+    },
+    "Armed + screen on also keeps your Mac from locking itself when you walk away.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activé + écran allumé empêche aussi votre Mac de se verrouiller tout seul quand vous vous éloignez."
           }
         }
       }
@@ -577,6 +597,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Annuler après une réouverture de"
+          }
+        }
+      }
+    },
+    "Charger": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chargeur"
           }
         }
       }
@@ -941,12 +971,32 @@
         }
       }
     },
+    "On while plugged in": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activé tant que le Mac est branché"
+          }
+        }
+      }
+    },
     "One-time tip": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Don ponctuel"
+          }
+        }
+      }
+    },
+    "Plugging in your Mac switches KoffeeLid to Armed + screen on, and unplugging it turns KoffeeLid off again, unless you picked a mode in between. Turned off while plugged in, it stays off until you plug in again.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Brancher votre Mac passe KoffeeLid en Activé + écran allumé, et le débrancher désactive KoffeeLid, sauf si vous avez choisi un mode entre-temps. Désactivé sur secteur, il le reste jusqu’au prochain branchement."
           }
         }
       }

@@ -110,6 +110,8 @@ Switch however you like:
   zsh`. `status` reports the mode, the lid, the sleep lock and what is currently keeping the Mac awake
   (`auto-armed (activity) · activity: 1 session working, 1 command`).
 - **URLs and Shortcuts.app**: `koffeelid://caffeinate`, and App Intents for every verb.
+- **The charger** (off by default, Settings › Arming): plugging in switches to Armed + screen on, unplugging
+  turns it off again, unless you picked a mode in between. The cup wears a small bolt while the charger holds it.
 
 ## It gets out of the way when it should
 
