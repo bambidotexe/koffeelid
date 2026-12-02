@@ -396,10 +396,10 @@ The kernel mechanism: `PowerManager` opens an `IOPMrootDomain` user client and c
 
 ## Status
 
-- The tree is at **1.2.1** (`App/Info.plist`, `KoffeeLidCore.version`, `SmokeTests`), bumped locally at the
-  owner's request and installed in `/Applications` by `script/install.sh`, ahead of the latest release,
-  **1.2.0**: 1.2.1 adds arming on the charger and is not published. The installed copy's update check reads
-  it as up to date until a newer release exists, and the next `script/publish.sh patch` releases 1.2.2. The tree carries the manual update
+- The tree is at **1.3.0** (`App/Info.plist`, `KoffeeLidCore.version`, `SmokeTests`), published as the latest
+  release, which adds arming on the charger. `/Applications` still holds **1.2.1**, a local build of the same
+  feature from before the release, so its update check offers 1.3.0: the path a user's copy walks, not yet
+  walked here with this release. The tree carries the manual update
   check (Settings › Updates), the built-in-keyboard Fn rule with its Input Monitoring row and the physical-key
   requirement, the arrow-key fix, the "Show in menu bar" switch, "Quit KoffeeLid", the Uninstall group, the
   Icon Composer icon, the eight-page Settings window (its Health page second to last) with its macOS 15 target, and the automatic update (weekly
