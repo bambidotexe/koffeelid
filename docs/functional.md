@@ -328,11 +328,18 @@ clip through the same outputs at the same volumes, when the charger is unplugged
 plugged or unplugged, and also one going to sleep or waking up), so a Mac taken off the desk is heard staying awake
 before it goes in a bag. Each has its own switch, both on by default, independent of the lid-close switch. They play
 while standing by on an external display too: behind a closed lid macOS keeps listing a display that is gone until
-the lid opens, but it does report that the displays changed. After any sound, the lid-close one included, nothing
-plays for 5 s (`ClosedLidReminder.quietSeconds`), so a dock unplugged with its displays and its charger plays once;
-display changes in the 5 s after the lid closes (`lidCloseSettleSeconds`) are the close itself and play nothing. Only
-the switch from the charger to the battery counts, not the charge dropping on battery. A low-battery disarm on the
-unplug plays nothing, and neither does an unplug that ends the charger's arm (§ Arming on the charger). The log says `closed-lid reminder: charger unplugged` or `… displays changed`.
+the lid opens, but it does report that the displays changed. The sound says the Mac stays awake, so it plays only
+if the Mac is still armed with the lid closed once the power has settled: it is held 2 s
+(`ClosedLidReminder.holdSeconds`; a dock's power goes about a second after its displays), and until a power change
+still settling has counted (the charger's 2 s, § Arming on the charger). An unplug that ends the arm plays nothing:
+the charger's own Armed + screen on released with nothing at work, a low-battery disarm. Neither does a charger
+back within the hold. The triggers that come while one is held fold into it, and after any sound, the lid-close
+one included, nothing plays for 5 s (`quietSeconds`), so a dock unplugged with its displays and its charger plays
+once, about 3 s after the unplug; display changes in the 5 s after the lid closes (`lidCloseSettleSeconds`) are the
+close itself and play nothing. Only the switch from the charger to the battery counts, not the charge dropping on
+battery. The log says `closed-lid reminder: charger unplugged` or `… displays changed`, and for a sound held and
+not played `closed-lid reminder: …; silent, the Mac does not stay armed` (or `the lid opened`, `the charger came
+back`).
 
 ## External display
 

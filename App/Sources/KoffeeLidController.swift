@@ -56,6 +56,8 @@ final class KoffeeLidController {
     /// settle (`ChargerArm`).
     private var chargerArm = ChargerArm()
     private var chargerTimer: Timer?
+    /// Decides a closed-lid reminder once it has been held (`decideReminder`).
+    private var reminderTimer: Timer?
     /// The manual mode is the charger's: it set it, and nobody has chosen a mode since. Unplugging puts it back to Off.
     var chargerHoldsMode: Bool { isArmed && armSource == .charger }
     private let brightness = InternalDisplayBrightnessController()
@@ -195,11 +197,9 @@ final class KoffeeLidController {
         battery.onChange = { [weak self] b in
             guard let self else { return }
             let unplugged = closedLidReminder.powerSource(b)
-            // An unplug that ends the charger's arm says nothing: the Mac is about to sleep, not to stay awake.
-            let chargerEndsTheArm = chargerHoldsMode && !autoArmed
             handleBattery(b)
             chargerReading(b)
-            if unplugged, !chargerEndsTheArm { remindIfClosed(.chargerUnplugged) }
+            if unplugged { remindIfClosed(.chargerUnplugged) }
         }
         battery.start()
         thermal.onChange = { [weak self] t in self?.handleThermal(t) }; thermal.start()
@@ -255,7 +255,7 @@ final class KoffeeLidController {
             try? UpdateResume(mode: mode, writtenAt: Date()).contents.write(to: AppSupport.updateResumeURL, atomically: true, encoding: .utf8)
             log.log("update: mode \(mode.rawValue) noted for the new version")
         }
-        activity.stop(); activityTimer?.invalidate(); inputTimer?.invalidate(); chargerTimer?.invalidate()
+        activity.stop(); activityTimer?.invalidate(); inputTimer?.invalidate(); chargerTimer?.invalidate(); reminderTimer?.invalidate()
         screenLock.stop(); builtInFn.stop()
         fnReaderObservers.forEach { NotificationCenter.default.removeObserver($0); NSWorkspace.shared.notificationCenter.removeObserver($0) }; fnReaderObservers = []
         flagRetryTimer?.invalidate(); flagRetryTimer = nil
@@ -643,14 +643,36 @@ final class KoffeeLidController {
 
     /// The closed, armed Mac is being taken off the desk: play the lid-close sound so nobody puts it in a bag
     /// without hearing that it stays awake. Plays while standing by too, since the display list is stale
-    /// behind a closed lid.
+    /// behind a closed lid. The sound is held until the power has settled, and plays only if the Mac still
+    /// stays armed then (`ClosedLidReminder`).
     private func remindIfClosed(_ trigger: ClosedLidReminder.Trigger) {
         let switches = ClosedLidReminder.Switches(chargerUnplugged: prefs.chargerUnplugSoundEnabled,
                                                   displaysChanged: prefs.displayChangeSoundEnabled)
-        guard closedLidReminder.shouldPlay(trigger, armed: isArmed, lidClosed: lidObserver.isClosed == true,
-                                           switches: switches, now: ProcessInfo.processInfo.systemUptime) else { return }
-        log.log("closed-lid reminder: \(trigger.rawValue)")
-        soundPlayer.play()
+        guard closedLidReminder.request(trigger, armed: isArmed, lidClosed: lidObserver.isClosed == true,
+                                        switches: switches, now: ProcessInfo.processInfo.systemUptime) else { return }
+        decideReminder()
+    }
+
+    private func decideReminder() {
+        reminderTimer?.invalidate(); reminderTimer = nil
+        let now = ProcessInfo.processInfo.systemUptime
+        // A power change due now counts first, whichever timer fires first: the arm it ends is the answer.
+        if chargerArm.tick(at: now) != nil { applyCharger(cause: "power source"); scheduleChargerTick() }
+        switch closedLidReminder.decide(armed: isArmed, lidClosed: lidObserver.isClosed == true, powerSettlesAt: chargerArm.deadline, now: now) {
+        case .nothing:
+            break
+        case .wait(let until):
+            let t = Timer(timeInterval: max(0, until - now), repeats: false) { [weak self] _ in
+                Task { @MainActor in self?.decideReminder() }
+            }
+            RunLoop.main.add(t, forMode: .common)
+            reminderTimer = t
+        case .play(let trigger):
+            log.log("closed-lid reminder: \(trigger.rawValue)")
+            soundPlayer.play()
+        case .silent(let trigger, let why):
+            log.log("closed-lid reminder: \(trigger.rawValue); silent, \(why.rawValue)")
+        }
     }
 
     private func handleBattery(_ b: BatteryState?) {

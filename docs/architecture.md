@@ -92,7 +92,7 @@ and calls `setMode`, `perform`, `resetEverything`, `sleepLockRuleChanged`.
 | `reopenWatch: ReopenCancelWatch?` | alive from a gesture arm until the lid shuts |
 | `gestureHold: GestureArmHold` | keeps a one-close arm across the lid opening until login |
 | `reopenLock: ReopenLockDecision` | a reopen lock skipped for a display that may already be gone |
-| `closedLidReminder: ClosedLidReminder` | the last sound, the last lid close and the last power source, for the closed-lid reminders |
+| `closedLidReminder: ClosedLidReminder` | the last sound, the last lid close, the last power source and the sound held until the power settles (`reminderTimer` decides it), for the closed-lid reminders |
 | `flagClearPending`, `flagRetryTimer` | a failed kernel-flag clear and its 30 s retry |
 | `overrideGuard: SleepOverrideGuard` | limits dark-wake holds to 3 per 120 s |
 
