@@ -397,9 +397,12 @@ The kernel mechanism: `PowerManager` opens an `IOPMrootDomain` user client and c
 ## Status
 
 - The tree is at **1.3.0** (`App/Info.plist`, `KoffeeLidCore.version`, `SmokeTests`), published as the latest
-  release, which adds arming on the charger. `/Applications` still holds **1.2.1**, a local build of the same
-  feature from before the release, so its update check offers 1.3.0: the path a user's copy walks, not yet
-  walked here with this release. The tree carries the manual update
+  release, which adds arming on the charger, plus three changes made after it and not released: every armed
+  cup wears the badges and the charger's bolt sits off the top-right corner, the closed-lid reminder is held
+  until the power settles and plays only if the Mac stays armed, and a brightness restore waits for the online
+  panel to hold the level. `/Applications` holds **1.3.0**, which the 1.2.1 there installed through its own
+  update on 2 December (check, fetch, staging, Install and Relaunch, `update: version 1.3.0 installed` in the
+  log). The tree carries the manual update
   check (Settings › Updates), the built-in-keyboard Fn rule with its Input Monitoring row and the physical-key
   requirement, the arrow-key fix, the "Show in menu bar" switch, "Quit KoffeeLid", the Uninstall group, the
   Icon Composer icon, the eight-page Settings window (its Health page second to last) with its macOS 15 target, and the automatic update (weekly
@@ -420,11 +423,13 @@ The kernel mechanism: `PowerManager` opens an `IOPMrootDomain` user client and c
   are in the `macos-building-onboarding` skill; read it before touching that window or any permission row.
 - `swift test` is green (672 distinct cases: 650 Core, 22 LidPlaneKit) and the Release build warning-free at this
   commit. The app target has no automated tests; `docs/manual-test-checklist.md` is its verification.
-- **Arming on the charger is in the tree and not walked on hardware** (Settings › Arming › Charger, off by
-  default). Its rule (`ChargerArm`: the 2 s settle, arm an Off mode, release only the charger's own) is
-  unit-tested; the coordinator's wiring, the bolt on the cup in a light and a dark bar, the menu line, the
-  closed-lid unplug that sleeps the Mac, and `script/install.sh` leaving the charger's mode to the new copy have
-  not been seen (`docs/manual-test-checklist.md` § Arming paths).
+- **Arming on the charger has run on this Mac since 1.3.0** (Settings › Arming › Charger, off by default): the
+  log shows plug-ins arming with the screen on and unplugs releasing the charger's mode, a closed-lid one on
+  the dock included. The owner's use found the three changes the tree has since; none is walked on hardware
+  yet: the badges on every armed cup with the bolt top-right in a light and a dark bar, the dock unplugged
+  with the lid shut playing nothing when the charger's arm ends (and the sound about 3 s after the unplug when
+  work keeps the Mac armed), and the lid opened on the dock after a darkening behind a closed lid bringing the
+  panel back at its level (`docs/manual-test-checklist.md` § Arming paths, § Display & lock, § Sound / volume).
 - **Codex auto-arm is in the tree and not yet walked with the installed app.** What was checked on this Mac
   from the tree: Codex CLI 0.157.0's `hooks/list` reports for a probe hook the same twelve hashes
   `CodexHookTrust` computes, a trust written in the shape KoffeeLid writes is reported `trusted`, and one real
@@ -461,8 +466,9 @@ The kernel mechanism: `PowerManager` opens an `IOPMrootDomain` user client and c
   where that grant has never been asked for. The update
   feature has been run through its unit tests, through a real install and a real roll-back of a stand-in app by
   the real helper, and end to end against a published GitHub release (check, fetch with its digest, unpacking,
-  signature rule); KoffeeLid installing over itself, the notification, the update window and the window that says how an
-  install ended have not been seen (`docs/manual-test-checklist.md` § Updates). Open questions the owner has not settled: `docs/functional.md` § Unconfirmed.
+  signature rule), and KoffeeLid has installed over itself from 1.2.1 to 1.3.0 (the log has the whole chain); the
+  notification, the update window and the window that says how an install ended have not been checked against
+  `docs/manual-test-checklist.md` § Updates. Open questions the owner has not settled: `docs/functional.md` § Unconfirmed.
 - **The hook names its agent**: the Claude Code entry is `… KoffeeLidHook hook claude`, and `KoffeeLidHook hook`
   alone writes nothing. Every settings.json entry written by 1.1.3 or earlier is of that bare form, so after
   the next install the installed copy reads Claude Code as not set up (Health lists the line as wrong) until
