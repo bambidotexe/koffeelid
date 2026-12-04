@@ -400,9 +400,9 @@ The kernel mechanism: `PowerManager` opens an `IOPMrootDomain` user client and c
   release, which adds arming on the charger, plus three changes made after it and not released: every armed
   cup wears the badges and the charger's bolt sits off the top-right corner, the closed-lid reminder is held
   until the power settles and plays only if the Mac stays armed, and a brightness restore waits for the online
-  panel to hold the level. `/Applications` holds **1.3.0**, which the 1.2.1 there installed through its own
-  update on 2 December (check, fetch, staging, Install and Relaunch, `update: version 1.3.0 installed` in the
-  log). The tree carries the manual update
+  panel to hold the level. `/Applications` holds a local build of this tree (`script/install.sh`, still 1.3.0),
+  installed over the published 1.3.0 that the 1.2.1 there had installed through its own update on 2 December
+  (check, fetch, staging, Install and Relaunch, `update: version 1.3.0 installed` in the log). The tree carries the manual update
   check (Settings › Updates), the built-in-keyboard Fn rule with its Input Monitoring row and the physical-key
   requirement, the arrow-key fix, the "Show in menu bar" switch, "Quit KoffeeLid", the Uninstall group, the
   Icon Composer icon, the eight-page Settings window (its Health page second to last) with its macOS 15 target, and the automatic update (weekly
