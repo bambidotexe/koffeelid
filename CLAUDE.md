@@ -419,7 +419,7 @@ Above every other rule, feature and invariant below. A change that can break eit
   until the power settles and plays only if the Mac stays armed, a brightness restore waits for the online
   panel to hold the level, and the two pillars (an arm that ends behind the closed lid locks the session, keeps
   the panel dark and sleeps the Mac; a lid that closed while armed locks on reopen even after the arm ended).
-  `/Applications` holds a local build of the tree from before the pillars fix (`script/install.sh`, still 1.3.0),
+  `/Applications` holds a local build of this tree, the pillars fix included (`script/install.sh`, still 1.3.0),
   installed over the published 1.3.0 that the 1.2.1 there had installed through its own update on 2 December
   (check, fetch, staging, Install and Relaunch, `update: version 1.3.0 installed` in the log). The tree carries the manual update
   check (Settings › Updates), the built-in-keyboard Fn rule with its Input Monitoring row and the physical-key
