@@ -12,6 +12,7 @@ Tools that show the state of each mechanism: `ioreg -r -d1 -c IOPMrootDomain`, `
 | Interface | Used by | For | If it disappears |
 |---|---|---|---|
 | `IOPMrootDomain` user client, external method 12 (`kPMSetClamshellSleepState`, xnu `IOPMLibDefs.h`) | `PowerManager.setLidSleepDisabled` | Disabling lid-close sleep | `arm` fails with `.flagSetFailed`; nothing else keeps a closed Mac awake |
+| `IOPMSleepSystem(IOPMFindPowerManagement(MACH_PORT_NULL))` | `PowerManager.sleepNow` | Sleeping a closed Mac whose arm ended (`ClosedLidRelease`) | `/usr/bin/pmset sleepnow`; if both fail the Mac stays awake behind the lid, locked and dark |
 | `DisplayServices.framework`: `DisplayServicesGetBrightness`, `DisplayServicesSetBrightness` (`dlopen`/`dlsym`) | `InternalDisplayBrightnessController` | Darkening the built-in panel behind a closed lid. `Set` returns 0 even for a display that is not online (the built-in panel behind a lid closed on an external display): only a `Get` on the online panel proves a level took | Falls back to `/usr/bin/pmset displaysleepnow` |
 | `login.framework`: `SACLockScreenImmediate` (`dlopen`/`dlsym`) | `LidReopenLockController` | Locking the screen when the lid reopens | Five retries, then a notification asking the user to lock by hand |
 | Distributed notifications `com.apple.screenIsLocked` / `com.apple.screenIsUnlocked`, and `CGSSessionScreenIsLocked` in `CGSessionCopyCurrentDictionary` | `ScreenLockObserver`, `LidReopenLockController.isScreenLocked` | Knowing when the user logs back in | A one-close arm falls back to ending when the lid opens |
@@ -54,6 +55,11 @@ frameworks, `sudo` and `pmset` are incompatible with the sandbox. Hardened Runti
   the displays come back, with the lock screen up. `SleepDisabled` (the sleep lock) is the only thing that makes
   the kernel refuse that sleep: `disarm` and `shutdown` clear the bit while the lock still holds, and
   `script/install.sh` holds the lock across its relaunch.
+- **Nothing evaluates the closed lid again once the lock goes.** After a clear refused by the lock, releasing
+  the lock starts no clamshell evaluation: a closed Mac with no external display stays awake behind its lid
+  (seen: a charger unplug that disarmed at 10:36:37 and no sleep in `pmset -g log` until the lid opened 19 s
+  later). The app asks for the sleep itself (`IOPMSleepSystem`, a console user's right; `pmset sleepnow` as the
+  fallback), after the flag and the lock are gone.
 - That sleep goes full wake → dark wake first, with `kIOMessageSystemWillSleep` (`NSWorkspace.willSleepNotification`)
   sent on that step, then `checkSystemCanSleep`, which honours the CPU assertion bit powerd raises for an
   active `PreventSystemSleep` (on AC power only; powerd disables that assertion type on battery). Holding the

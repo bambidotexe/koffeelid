@@ -108,6 +108,21 @@ final class PowerManager {
         IOPMAssertionDeclareUserActivity("KoffeeLid: caffeinate" as CFString, kIOPMUserActiveLocal, &activityAssertion)
     }
 
+    /// Asks macOS to sleep now, as the Apple menu's Sleep does (`IOPMSleepSystem`; `pmset sleepnow` if that
+    /// fails). Refused while the sleep lock holds. Returns what to log.
+    func sleepNow() -> String {
+        let port = IOPMFindPowerManagement(mach_port_t(MACH_PORT_NULL))
+        if port != 0 {
+            let r = IOPMSleepSystem(port)
+            IOServiceClose(port)
+            if r == kIOReturnSuccess { return "sleep requested" }
+            onLog?("IOPMSleepSystem FAILED (\(r)); trying pmset sleepnow")
+        }
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset"); p.arguments = ["sleepnow"]
+        do { try p.run(); p.waitUntilExit(); return "sleep requested (pmset sleepnow exited \(p.terminationStatus))" }
+        catch { return "sleep request FAILED (pmset sleepnow did not launch: \(error.localizedDescription))" }
+    }
+
     func readLidClosed() -> Bool? {
         guard let v = IORegistryEntryCreateCFProperty(rootDomain, "AppleClamshellState" as CFString, kCFAllocatorDefault, 0) else { return nil }
         return (v.takeRetainedValue() as? Bool)

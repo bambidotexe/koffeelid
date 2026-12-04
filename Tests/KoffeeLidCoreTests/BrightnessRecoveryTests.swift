@@ -56,34 +56,50 @@ final class BrightnessRecoveryTests: XCTestCase {
     /// The lid closed on an external display: the panel is off and a level set now would be lost.
     func testAPanelThatIsOffIsWaitedFor() {
         var r = BrightnessRestore()
-        XCTAssertEqual(r.look(reading: nil, saved: saved, now: 0), .wait)
-        XCTAssertEqual(r.look(reading: nil, saved: saved, now: 5), .wait)
+        XCTAssertEqual(r.look(reading: nil, saved: saved, lidClosed: false, now: 0), .wait)
+        XCTAssertEqual(r.look(reading: nil, saved: saved, lidClosed: false, now: 5), .wait)
     }
 
     func testADarkPanelGetsTheLevelThenHoldsItBeforeTheRestoreCounts() {
         var r = BrightnessRestore()
-        XCTAssertEqual(r.look(reading: 0, saved: saved, now: 0), .set)
-        XCTAssertEqual(r.look(reading: 0.6, saved: saved, now: 0), .wait)
-        XCTAssertEqual(r.look(reading: 0.6, saved: saved, now: 0.5), .wait)
-        XCTAssertEqual(r.look(reading: 0.6, saved: saved, now: BrightnessRecovery.confirmSeconds), .done)
+        XCTAssertEqual(r.look(reading: 0, saved: saved, lidClosed: false, now: 0), .set)
+        XCTAssertEqual(r.look(reading: 0.6, saved: saved, lidClosed: false, now: 0), .wait)
+        XCTAssertEqual(r.look(reading: 0.6, saved: saved, lidClosed: false, now: 0.5), .wait)
+        XCTAssertEqual(r.look(reading: 0.6, saved: saved, lidClosed: false, now: BrightnessRecovery.confirmSeconds), .done)
     }
 
     /// macOS brings the panel back at its own level, the dark one, just after the level was set.
     func testAPanelThatGoesDarkAgainGetsTheLevelAgain() {
         var r = BrightnessRestore()
-        XCTAssertEqual(r.look(reading: 0, saved: saved, now: 0), .set)
-        XCTAssertEqual(r.look(reading: 0.6, saved: saved, now: 0), .wait)
-        XCTAssertEqual(r.look(reading: 0, saved: saved, now: 0.5), .set)
-        XCTAssertEqual(r.look(reading: 0.6, saved: saved, now: 0.5), .wait)
-        XCTAssertEqual(r.look(reading: 0.6, saved: saved, now: 1), .wait, "the hold starts again")
-        XCTAssertEqual(r.look(reading: 0.6, saved: saved, now: 0.5 + BrightnessRecovery.confirmSeconds), .done)
+        XCTAssertEqual(r.look(reading: 0, saved: saved, lidClosed: false, now: 0), .set)
+        XCTAssertEqual(r.look(reading: 0.6, saved: saved, lidClosed: false, now: 0), .wait)
+        XCTAssertEqual(r.look(reading: 0, saved: saved, lidClosed: false, now: 0.5), .set)
+        XCTAssertEqual(r.look(reading: 0.6, saved: saved, lidClosed: false, now: 0.5), .wait)
+        XCTAssertEqual(r.look(reading: 0.6, saved: saved, lidClosed: false, now: 1), .wait, "the hold starts again")
+        XCTAssertEqual(r.look(reading: 0.6, saved: saved, lidClosed: false, now: 0.5 + BrightnessRecovery.confirmSeconds), .done)
+    }
+
+    /// The arm ended behind the closed lid: the panel is on and dark, and stays dark until the lid opens.
+    func testAClosedLidKeepsThePanelDark() {
+        var r = BrightnessRestore()
+        XCTAssertEqual(r.look(reading: 0, saved: saved, lidClosed: true, now: 0), .wait)
+        XCTAssertEqual(r.look(reading: 0, saved: saved, lidClosed: true, now: 5), .wait)
+        XCTAssertEqual(r.look(reading: 0, saved: saved, lidClosed: false, now: 6), .set, "the lid opened")
+    }
+
+    func testALidClosingDuringTheHoldStartsItAgain() {
+        var r = BrightnessRestore()
+        XCTAssertEqual(r.look(reading: 0.6, saved: saved, lidClosed: false, now: 0), .wait)
+        XCTAssertEqual(r.look(reading: 0.6, saved: saved, lidClosed: true, now: 0.5), .wait)
+        XCTAssertEqual(r.look(reading: 0.6, saved: saved, lidClosed: false, now: 1), .wait)
+        XCTAssertEqual(r.look(reading: 0.6, saved: saved, lidClosed: false, now: 1 + BrightnessRecovery.confirmSeconds), .done)
     }
 
     func testAPanelThatGoesOffAgainStartsTheHoldAgain() {
         var r = BrightnessRestore()
-        XCTAssertEqual(r.look(reading: 0.6, saved: saved, now: 0), .wait)
-        XCTAssertEqual(r.look(reading: nil, saved: saved, now: 0.5), .wait)
-        XCTAssertEqual(r.look(reading: 0.6, saved: saved, now: 1), .wait)
-        XCTAssertEqual(r.look(reading: 0.6, saved: saved, now: 1 + BrightnessRecovery.confirmSeconds), .done)
+        XCTAssertEqual(r.look(reading: 0.6, saved: saved, lidClosed: false, now: 0), .wait)
+        XCTAssertEqual(r.look(reading: nil, saved: saved, lidClosed: false, now: 0.5), .wait)
+        XCTAssertEqual(r.look(reading: 0.6, saved: saved, lidClosed: false, now: 1), .wait)
+        XCTAssertEqual(r.look(reading: 0.6, saved: saved, lidClosed: false, now: 1 + BrightnessRecovery.confirmSeconds), .done)
     }
 }

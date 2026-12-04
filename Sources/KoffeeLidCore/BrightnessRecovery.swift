@@ -52,10 +52,11 @@ public struct BrightnessRecovery: Codable, Equatable {
     }
 }
 
-/// One restore of the built-in panel: what to do at each look at it.
+/// One restore of the built-in panel: what to do at each look at it. The panel is never lit behind a closed
+/// lid: with the lid closed the level waits for it to open, whatever the panel reads.
 public struct BrightnessRestore: Equatable {
     public enum Step: Equatable {
-        /// Look again later: the panel is off, or holding the level for `confirmSeconds`.
+        /// Look again later: the lid is closed, the panel is off, or it is holding the level for `confirmSeconds`.
         case wait
         /// The panel is on and not at the level: set it, then look again at once.
         case set
@@ -67,9 +68,10 @@ public struct BrightnessRestore: Equatable {
 
     public init() {}
 
-    /// `reading`: the online built-in panel's level, nil when it is off or unreadable.
-    public mutating func look(reading: Float?, saved: BrightnessRecovery, now: TimeInterval) -> Step {
-        guard reading != nil else { holdingSince = nil; return .wait }
+    /// `reading`: the online built-in panel's level, nil when it is off or unreadable. `lidClosed`: the lid is
+    /// closed, or its state unknown.
+    public mutating func look(reading: Float?, saved: BrightnessRecovery, lidClosed: Bool, now: TimeInterval) -> Step {
+        guard !lidClosed, reading != nil else { holdingSince = nil; return .wait }
         guard saved.isRestored(reading: reading) else { holdingSince = nil; return .set }
         guard let since = holdingSince else { holdingSince = now; return .wait }
         return now - since >= BrightnessRecovery.confirmSeconds ? .done : .wait

@@ -8,6 +8,8 @@ final class LidReopenLockController {
     private let policy: LidReopenLockRetryPolicy
     private var attempt = 0
     private var timer: Timer?
+    /// Which lock the log lines name: `lid-open`, or `closed-lid` for an arm that ended behind the closed lid.
+    private var label = "lid-open"
     var onLog: ((String) -> Void)?
     var onGaveUp: (() -> Void)?
 
@@ -22,8 +24,11 @@ final class LidReopenLockController {
         return (d["CGSSessionScreenIsLocked"] as? Bool) ?? false
     }
 
-    func requestLock() {
+    /// Locks the session and keeps asking until macOS reports it locked. A request is taken back only by
+    /// the next one, never by the end of an arm.
+    func requestLock(_ label: String = "lid-open") {
         cancel()
+        self.label = label
         attempt = 0
         fire()
     }
@@ -37,20 +42,20 @@ final class LidReopenLockController {
     }
 
     private func fire() {
-        if Self.isScreenLocked { onLog?("lid-open lock confirmed"); return }
+        if Self.isScreenLocked { onLog?("\(label) lock confirmed"); return }
         if let f = lockFn {
             let r = f()
-            onLog?(r == 0 ? "lid-open native Lock Screen requested through loginwindow" : "lid-open native Lock Screen request failed (\(r))")
+            onLog?(r == 0 ? "\(label) native Lock Screen requested through loginwindow" : "\(label) native Lock Screen request failed (\(r))")
         } else {
-            onLog?("lid-open native Lock Screen request failed (login.framework symbol missing)")
+            onLog?("\(label) native Lock Screen request failed (login.framework symbol missing)")
         }
         guard let delay = policy.delay(forAttempt: attempt) else {
-            onLog?("lid-open lock still unconfirmed; giving up"); onGaveUp?(); return
+            onLog?("\(label) lock still unconfirmed; giving up"); onGaveUp?(); return
         }
         attempt += 1
         timer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
             guard let self else { return }
-            if Self.isScreenLocked { self.onLog?("lid-open lock confirmed") } else { self.onLog?("lid-open lock still unconfirmed; retrying until macOS reports locked"); self.fire() }
+            if Self.isScreenLocked { self.onLog?("\(self.label) lock confirmed") } else { self.onLog?("\(self.label) lock still unconfirmed; retrying until macOS reports locked"); self.fire() }
         }
     }
 }

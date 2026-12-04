@@ -32,7 +32,25 @@ Format: **Symptom** / **Why** (on current macOS, for this app) / **What the code
 - **What the code does.** `disarm` and `shutdown` clear the flag first and release the lock after it;
   `script/install.sh` holds the lock across the relaunch when the sudoers rule exists and hands it to the new
   copy.
-- **Do not** release the sleep lock before the flag, or add a return to `.idle` that does.
+- **Do not** release the sleep lock before the flag, or add a return to `.idle` that does. The price of this
+  order is that nothing sleeps a closed Mac after the disarm: § An arm that ends behind the closed lid.
+
+### An arm that ends behind the closed lid leaves the Mac awake, unlocked, its panel lit
+- **Symptom.** Charger-armed, lid closed, the charger is unplugged: the arm ends, but the Mac does not sleep,
+  the panel lights up behind the closed lid, and opening the lid shows the desktop with no password.
+- **Why.** The flag is cleared while the sleep lock holds, so the kernel's clamshell evaluation inside that
+  clear is refused, and nothing evaluates the closed lid again once the lock goes: `pmset -g log` shows no
+  sleep at all. The brightness restore that followed the disarm found the panel online (behind a lid closed with
+  no external display it stays on) and put the level back. The reopen lock belonged to the arm, which was over.
+- **What the code does.** `disarm` decides `ClosedLidRelease`: with the lid closed and no external display on AC
+  power it locks the session first (`closed-lid` lock), then, once the session reads locked or 2 s later, asks
+  for the sleep (`PowerManager.sleepNow`); the quit does the same outside a logout or shutdown. A brightness
+  restore never sets a level with the lid closed (`BrightnessRestore`, the lid read fresh), and the lid is read
+  again at every wake. A lid that closed while armed owes its reopen lock even once the arm is gone
+  (`ReopenLockDecision.heldClosed`), and no disarm cancels a lock already asked for.
+- **Do not** restore brightness, release a reopen lock or leave the Mac awake on the strength of the arm having
+  ended: the lid is what decides. Do not ask for the sleep before the flag and the sleep lock are gone (the
+  lock refuses it).
 
 ### `pmset disablesleep 1` survives a crash and a reboot
 - **Symptom.** The Mac never sleeps again, lid open or closed, app not running.
@@ -732,7 +750,8 @@ This is every app's trap: `docs/shared/pitfalls.md`, **B2**. Here `CODE_SIGN_INJ
 - **The installed app is the daily driver.** `AppleClamshellCausesSleep = No` is usually its arm. Run
   `koffeelid status` before quitting, reinstalling or sending `off`; never send `off` while the lid is closed
   with no external display. `script/install.sh` refuses only while quitting would sleep the Mac at once
-  (`status` carries the warning `quitting would sleep the Mac`: armed, lid shut, no external display) — an
+  (`status` carries the warning `quitting would sleep the Mac`: armed, lid shut, no external display on AC
+  power) — an
   armed Mac with the lid open, or an external display connected, is installed over and the mode put back.
 - **Process commands** are scoped to `KoffeeLid.app/Contents/MacOS/` or to the pid file; never by bare name.
 - **Claude Code's sandbox** breaks `swift test`, `xcodebuild` and system image/video decoders; run them with

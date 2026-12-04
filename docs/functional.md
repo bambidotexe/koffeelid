@@ -7,6 +7,15 @@ plays a sound, shows a closing-only "the desktop stays upright behind the glass"
 when the lid reopens. A `koffeelid` command line, `koffeelid://` URLs and App Intents drive the same modes.
 English and French; it looks for a newer release on GitHub by itself and installs one on request; no licensing.
 
+**The two pillars.** Everything else gives way to these two:
+
+1. **The built-in screen never shows anything while the lid is closed.** Not while armed, not when an arm
+   ends behind the closed lid, not at a quit or a launch: a saved brightness goes back only with the lid open.
+2. **A Mac KoffeeLid kept awake with its lid closed never opens on an unlocked session.** The reopen locks,
+   whether or not the arm still stands by then; when the arm ends behind the closed lid, the session is locked
+   at once and the Mac sleeps, as a closed MacBook does without KoffeeLid. The one exception is macOS's own
+   closed-display mode (an external display on AC power), where the session was on that display all along.
+
 This document is the authority on behaviour: what it says is what the app does today. It changes in the same
 commit as the code, an outdated rule is replaced rather than annotated, and a request that contradicts a rule
 written here is put to the owner before anything is implemented (`CLAUDE.md` § Changing behaviour).
@@ -61,7 +70,7 @@ status` and the Health page's State all show Armed + screen on.
 |---|---|
 | Plugged in, manual mode Off | Armed + screen on, held by the charger. From an arm the auto level holds alone, the switch is in place |
 | Plugged in, manual mode Armed or Armed + screen on | nothing: the mode was chosen, and stays |
-| Unplugged while the charger holds the mode | Off. The auto level, if on, keeps the Mac armed; otherwise the session ends and a closed lid sleeps |
+| Unplugged while the charger holds the mode | Off. The auto level, if on, keeps the Mac armed; otherwise the session ends, and with the lid closed the session locks, the panel stays dark and the Mac sleeps (§ Lid closed, lid open) |
 | The user chooses a mode while the charger holds it (menu, right-click, shortcut, CLI, URL, intent), Armed + screen on included | the mode is the user's: unplugging leaves it, and Off stays Off until the next plug-in |
 | A rail, a reset or "Disarm once finished" ends the arm | Off until the next plug-in |
 | Launch, with the Mac plugged in | as a plug-in |
@@ -302,15 +311,20 @@ Auto-Arm). Setting up any of the five hooks from that page or from the onboardin
 |---|---|
 | Lid closes | the effect stops; the built-in panel's brightness goes to zero (previous level saved first; fallback `pmset displaysleepnow`); the lid-close sound plays if enabled (below); Armed + screen on stops declaring user activity |
 | Lid opens | brightness restored (below); the display list is re-read; the screen locks (`SACLockScreenImmediate`, retried after 0.5, 1, 2, 4 and 8 s until macOS reports the session locked, then a notification if it never does); the effect is prepared again; the arm stands |
-| Lid opens, not armed | a saved brightness is restored |
+| The arm ends with the lid closed (the charger unplugged, the work finished, a rail, Off from the command line) | the session locks at once (`closed-lid` lock, the same retries); the panel stays dark; once the session reads locked, or after 2 s (`ClosedLidRelease.lockWaitSeconds`), the Mac is put to sleep (`IOPMSleepSystem`, `pmset sleepnow` if that fails), unless the lid opened or an arm came back in between. With an external display on AC power nothing happens: macOS's closed-display mode keeps the Mac running on it |
+| Lid opens after the arm ended behind it | the screen locks as above, unless an external display is online (the 2 s late-display rule below applies); a saved brightness is restored |
+| Lid opens, never armed while it was closed | a saved brightness is restored |
 
 A saved brightness goes back whenever the panel no longer has to be dark: the lid opens, the arm ends, the app
-quits or launches. It counts as back only once the built-in panel is on and has read the saved level (or
+quits or launches, **and only with the lid open**: asked for with the lid closed, it waits for the lid to open
+(the lid is read fresh at each try, and at every wake). It counts as back only once the built-in panel is on and has read the saved level (or
 brighter) for a second; until then the level stays saved and is tried again every half second for 10 s and at every display
 change. Behind a lid closed on an external display the panel is off, so the level waits for the lid to open
 there, and a darkening in between keeps it.
 
-The lock on reopen is not a preference.
+The lock on reopen is not a preference. It is owed by every reopen of a lid that closed while armed, or that an
+arm started behind, even if the arm ended before the lid opened. A lock already asked for is never cancelled by
+the end of an arm.
 
 **The lid-close sound** always plays on the Mac's speakers. When the user listens on something else (AirPods
 or any Bluetooth, USB or AirPlay output), it plays there too, and the speakers wait for that output's delay so
@@ -361,7 +375,7 @@ display that disappears within 2 s is issued after all).
 | macOS starts a lid sleep behind the arm (charger plugged, display change) | with the sleep lock set up this never starts. Without it the session is held in dark wake, the flag is re-applied and a notification explains; more than 3 such holds in 120 s disarms |
 | Kernel flag cannot be cleared on disarm | the cup turns orange, a notification is posted, the clear is retried every 30 s |
 | Crash or kill | the watchdog relaunches the app (at most 3 times in 10 min); the launch clears the flag, restores brightness and releases the sleep lock |
-| Quit | the flag is cleared (three attempts) while the sleep lock still holds, then the lock and the assertions are released; the order is what keeps a closed lid on an external display from being slept and the session from being locked by the quit |
+| Quit | the flag is cleared (three attempts) while the sleep lock still holds, then the lock and the assertions are released; the order is what keeps a closed lid on an external display from being slept and the session from being locked by the quit. Armed with the lid closed and no external display on AC power, the quit locks the session first and puts the Mac to sleep after (not during a logout, restart or shutdown); the panel stays dark |
 
 There is no maximum arm duration. The rails end the manual mode and the auto level together.
 
@@ -701,7 +715,7 @@ and shows with its Applications link. Cancel and the window's close button stop 
 fetched.
 
 **Install and Relaunch.** It is refused, with an orange line in the window, while KoffeeLid is armed with the
-lid closed and no external display: "Open the lid first. With the lid closed, the Mac goes to sleep when
+lid closed and no external display on AC power: "Open the lid first. With the lid closed, the Mac goes to sleep when
 KoffeeLid quits." Otherwise KoffeeLid starts a helper (`UpdateInstallScript`, a shell script in a process group
 of its own) and quits the way the menu's Quit does: it disarms, clears the kernel flag and releases the sleep
 lock. The helper touches nothing until the app is gone. If the app is still there 20 s after the click, it

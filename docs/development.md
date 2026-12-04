@@ -80,7 +80,7 @@ moves it: `script/publish.sh <patch|minor|major>` bumps the tree by that level, 
 before it builds anything, then releases exactly that version. Nothing bumps it again afterward.
 
 `script/install.sh` **refuses only while quitting would sleep the Mac at once** — armed, the lid shut, and no
-external display keeping the desktop up (`status` carries the warning `quitting would sleep the Mac`,
+external display on AC power keeping the desktop up (`status` carries the warning `quitting would sleep the Mac`,
 `KoffeeLidController.quitWouldSleepTheMac`); no override. An open lid, an external display, or an unarmed app
 are all safe to quit over: the script quits the app and its watchdog, installs, relaunches, and puts the
 manual mode back itself (`caffeinate` / `arm`), so the Mac is unarmed only for the seconds between the quit

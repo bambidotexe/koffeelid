@@ -91,7 +91,8 @@ and calls `setMode`, `perform`, `resetEverything`, `sleepLockRuleChanged`.
 | `externalDisplay`, `standingBy` = `isArmed && externalDisplay` | built-in-screen behaviours wait |
 | `reopenWatch: ReopenCancelWatch?` | alive from a gesture arm until the lid shuts |
 | `gestureHold: GestureArmHold` | keeps a one-close arm across the lid opening until login |
-| `reopenLock: ReopenLockDecision` | a reopen lock skipped for a display that may already be gone |
+| `reopenLock: ReopenLockDecision` | whether the next reopen locks: the lid closed while armed (`heldClosed`, kept after the arm ends), and a reopen lock skipped for a display that may already be gone |
+| `closedLidSleepTimer`, `poweringOff` | the sleep asked for once the session is locked, after an arm ended behind the closed lid (`ClosedLidRelease`); a logout, restart or shutdown under way, during which a quit asks for no lock and no sleep |
 | `closedLidReminder: ClosedLidReminder` | the last sound, the last lid close, the last power source and the sound held until the power settles (`reminderTimer` decides it), for the closed-lid reminders |
 | `flagClearPending`, `flagRetryTimer` | a failed kernel-flag clear and its 30 s retry |
 | `overrideGuard: SleepOverrideGuard` | limits dark-wake holds to 3 per 120 s |
@@ -122,10 +123,15 @@ and calls `setMode`, `perform`, `resetEverything`, `sleepLockRuleChanged`.
   → `effect.start()` when the lid is open and not standing by → `applyCaffeinate()`.
 - `releaseManual(reason:source:)`: manual Off or the end of a one-close arm. With the auto level off it is
   `disarm`. With it on: `mode = .off`, `armSource = .activity`, the session stays.
-- `disarm(reason:source:)`: cancel a pending lock; clear `reopenWatch`, `reopenLock`, `gestureHold`;
-  `effect.stop()`; clear the kernel flag (on failure `flagClearPending`, a notification, a 30 s repeating retry);
-  `releaseSleepLock()`; `releaseAssertions()`; restore brightness; `mode = .off`; `applyCaffeinate()`;
-  `state = .idle`; `gesture.reset()`; `activityPolicy.suspend()`. Nothing returns early between the flag
+- `disarm(reason:source:macOSSleeps:)`: clear `reopenWatch`, `gestureHold`; `effect.stop()`; `ClosedLidRelease.decide`
+  on the lid, the display list and the power source, and for `.lockAndSleep` (the lid closed, no external display
+  on AC power) `lock.requestLock("closed-lid")`; clear the kernel flag (on failure `flagClearPending`, a
+  notification, a 30 s repeating retry); `releaseSleepLock()`; `releaseAssertions()`; ask for the brightness
+  restore, which waits for the lid to open; `mode = .off`; `applyCaffeinate()`; `state = .idle`;
+  `gesture.reset()`; `activityPolicy.suspend()`; then, for `.lockAndSleep` unless `macOSSleeps` (the external
+  sleep rail), `sleepClosedLid`: `PowerManager.sleepNow()` once the session reads locked, or after
+  `ClosedLidRelease.lockWaitSeconds`, unless the lid opened, an arm came back or closed-display mode took over.
+  A lock already requested and `reopenLock` are never cleared by a disarm. Nothing returns early between the flag
   attempt and `state = .idle`.
 - `applyCharger(cause:)`: the power source counted (`chargerReading` → `ChargerArm.reading`/`tick`) or the
   switch changed. `ChargerArm.action` → `.arm` is `setMode(.caffeinate, source: .charger)` on an Off manual
@@ -135,10 +141,12 @@ and calls `setMode`, `perform`, `resetEverything`, `sleepLockRuleChanged`.
 - `applyAuto(_:)`: the auto level changed. `.on` arms only an idle Mac (`arm(source: .activity)`; a refusal
   calls `armFailed()`). `.off(releaseManual:)` disarms only when `mode == .off`.
 - `shutdown()`: stops the activity monitor, the screen-lock observer, the built-in Fn reader and the timers; puts
-  back any volume the lid-close sound forced (`LidCloseSoundPlayer.stop`); if armed, cancels the lock and stops
-  the effect; restores brightness; clears the flag (three attempts, 0.3 s apart) only if
+  back any volume the lid-close sound forced (`LidCloseSoundPlayer.stop`); if armed, stops the effect and, for
+  `ClosedLidRelease.lockAndSleep` outside a logout or shutdown (`poweringOff`), requests the lock; asks for the
+  brightness restore, which waits for the lid to open; clears the flag (three attempts, 0.3 s apart) only if
   `wasArmed || flagClearPending || power.lidSleepDisabled`, **while the sleep lock still holds**, as `disarm`
-  does; then releases the sleep lock and the assertions; removes the pid file. The order matters: clearing the
+  does; then releases the sleep lock and the assertions; for `.lockAndSleep`, waits up to
+  `ClosedLidRelease.lockWaitSeconds` for the session to read locked and asks for the sleep; removes the pid file. The order matters: clearing the
   flag with the lid shut makes the kernel evaluate the clamshell at once, and only the lock stops that
   evaluation from starting a sleep (`docs/pitfalls.md` § Sleep and the kernel flag).
 - `start()`: opens the root domain; clears the flag only when a stale pid file or a brightness-recovery file
@@ -682,7 +690,7 @@ start so a live watchdog observes the current pid.
   `Contents/Library/LaunchAgents/`; the two tools are embedded in `Contents/MacOS`.
 - The version lives in `App/Info.plist`, `KoffeeLidCore.version` and its assertion in `SmokeTests`.
 - `script/build.sh`, `install.sh` (refuses only while quitting would sleep the Mac at once — armed, lid shut,
-  no external display; `KoffeeLidController.quitWouldSleepTheMac`, no override), `run.sh`,
+  no external display on AC power; `KoffeeLidController.quitWouldSleepTheMac`, no override), `run.sh`,
   `release.sh` (archive → Developer ID export → verify → notarize and staple the app → `script/make-dmg.sh`
   builds the signed disk image → notarize and staple the image → assert Gatekeeper accepts both → print the
   image's path; it publishes nothing). `script/signing.env` holds the team id, the `wooflab-notary` notarytool

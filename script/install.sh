@@ -53,8 +53,8 @@ echo "installing $APP_NAME $VERSION" >&2
 # ---------------------------------------------------------------------------------------------------------
 # An install quits the running copy, which ends every arm it holds. **Quitting must never be able to sleep
 # the Mac.** `KoffeeLidController.quitWouldSleepTheMac` is the one place that rule lives — armed, the lid
-# shut, and no external display keeping the desktop up — and it has no override: an open lid, an external
-# display, or an unarmed app are all safe to quit over. An armed Mac that is safe to quit is installed over,
+# shut, and no external display on AC power keeping the desktop up — and it has no override: an open lid, an
+# external display on AC power, or an unarmed app are all safe to quit over. An armed Mac that is safe to quit is installed over,
 # and the manual mode is put back afterwards — the arm is down only for the seconds between the quit and the
 # relaunch, because the build and the notarizing are already done by then.
 # ---------------------------------------------------------------------------------------------------------

@@ -9,6 +9,8 @@ final class InternalDisplayBrightnessController {
     private let setBrightness: SetFn?
     private let recoveryURL: URL
     var onLog: ((String) -> Void)?
+    /// The lid read fresh (`AppleClamshellState`); nil when unreadable, which counts as closed.
+    var isLidClosed: () -> Bool? = { nil }
 
     /// The restore in progress (`BrightnessRestore`), what asked for it, and until when the timer looks again.
     private var restore = BrightnessRestore()
@@ -65,9 +67,9 @@ final class InternalDisplayBrightnessController {
     }
 
     /// The panel no longer has to be dark (`reason`: the lid opened, the arm ended, quit, launch): put the saved
-    /// level back. The record is marked released at once, so a launch after a quit that came first does not read
-    /// it as a panel left dark; it goes only once the panel has held the level (`BrightnessRestore`), which a
-    /// panel kept off behind a lid closed on an external display cannot do until the lid opens.
+    /// level back, once the lid is open. The record is marked released at once, so a launch after a quit that
+    /// came first does not read it as a panel left dark; it goes only once the panel has held the level
+    /// (`BrightnessRestore`). Behind a closed lid nothing is set: the lid opening asks again.
     func restoreIfNeeded(reason: String) {
         guard var saved = record else { return }
         if saved.released != true {
@@ -92,15 +94,20 @@ final class InternalDisplayBrightnessController {
         stopRetrying()
         guard let saved = record, saved.released == true else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        var step = restore.look(reading: reading(), saved: saved, now: now)
+        let lidClosed = isLidClosed() ?? true
+        var step = restore.look(reading: reading(), saved: saved, lidClosed: lidClosed, now: now)
         if step == .set, let set = setBrightness, let id = builtInDisplay {
             _ = set(id, saved.brightness)   // its result proves nothing: only reading the level back does
-            step = restore.look(reading: reading(), saved: saved, now: now)
+            step = restore.look(reading: reading(), saved: saved, lidClosed: isLidClosed() ?? true, now: now)
         }
         if step == .done {
             try? FileManager.default.removeItem(at: recoveryURL)
             onLog?("built-in display brightness restored (\(restoreReason))")
             return
+        }
+        if lidClosed {
+            if !waitLogged { waitLogged = true; onLog?("built-in display brightness restore waiting: the lid is closed (\(restoreReason))") }
+            return   // the lid opening asks again
         }
         if builtInDisplay == nil, !waitLogged {
             waitLogged = true

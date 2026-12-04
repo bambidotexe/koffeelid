@@ -28,9 +28,12 @@ final class KoffeeLidController {
     /// behaviours (darken, sound, effect, lock on reopen) stand by and the kernel flag alone remains.
     private var externalDisplay = false
     var standingBy: Bool { isArmed && externalDisplay }
-    /// Quitting now would let macOS sleep the Mac at once: armed, the lid shut, and no external display keeping
-    /// the desktop up. The update's Install and Relaunch waits for the lid to open.
-    var quitWouldSleepTheMac: Bool { isArmed && lidObserver?.isClosed == true && !externalDisplay }
+    /// Quitting now would lock the session and sleep the Mac at once: armed, the lid shut, and no external
+    /// display on AC power keeping the desktop up (`ClosedLidRelease`). The update's Install and Relaunch waits
+    /// for the lid to open.
+    var quitWouldSleepTheMac: Bool {
+        isArmed && ClosedLidRelease.decide(lidClosed: lidObserver?.isClosed, externalDisplay: externalDisplay, battery: battery.current) == .lockAndSleep
+    }
 
     private let prefs = Preferences.shared
     private let log = DiagnosticLog.shared
@@ -43,8 +46,16 @@ final class KoffeeLidController {
     private var fnReaderObservers: [NSObjectProtocol] = []
     /// Set after an Option + close arm until the lid actually closes: reopening cancels the arm.
     private var reopenWatch: ReopenCancelWatch?
-    /// Holds a reopen lock that `standingBy` skipped, in case the topology was one event out of date.
+    /// Whether the next reopen locks: the lid closed while armed, even if the arm ended since, and a lock an
+    /// external display skipped, in case the topology was one event out of date.
     private var reopenLock = ReopenLockDecision()
+    /// Sleeps the Mac once the session is locked, after an arm ended behind the closed lid (`ClosedLidRelease`).
+    private var closedLidSleepTimer: Timer?
+    /// macOS is logging out, restarting or shutting down: the quit asks for no lock and no sleep.
+    private var poweringOff = false
+    private var powerOffObserver: NSObjectProtocol?
+    /// Re-reads the lid at every wake: the lid opening a Mac asleep is what locks it and lights its panel.
+    private var wakeObserver: NSObjectProtocol?
     /// Plays the lid-close sound again when the closed, armed Mac is unplugged or its displays change.
     private var closedLidReminder = ClosedLidReminder()
     /// Keeps a one-close gesture arm alive across the lid opening, until the user logs back in.
@@ -135,6 +146,11 @@ final class KoffeeLidController {
             applyGestureHold(gestureHold.lockGaveUp())
         }
 
+        // The panel is never lit behind a closed lid: a restore waits for the lid, read fresh at each look.
+        brightness.isLidClosed = { [weak self] in self?.power?.readLidClosed() }
+        powerOffObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.poweringOff = true }
+        }
         brightness.restoreIfNeeded(reason: "launch recovery")
         agent.writePidFile()
         try? agent.register()
@@ -154,6 +170,9 @@ final class KoffeeLidController {
         lidObserver.onLog = { [log] in log.log($0) }
         lidObserver.onTransition = { [weak self] t in self?.handleLid(t) }
         power.onLidStateNotification = { [weak self] in self?.lidObserver.handleNotification() }
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.lidObserver.recheck("wake") }
+        }
         power.onReapplyNeeded = { [weak self] reason in self?.reapplyFlag(reason: reason) }
         power.startMonitoring()
 
@@ -256,13 +275,22 @@ final class KoffeeLidController {
             log.log("update: mode \(mode.rawValue) noted for the new version")
         }
         activity.stop(); activityTimer?.invalidate(); inputTimer?.invalidate(); chargerTimer?.invalidate(); reminderTimer?.invalidate()
+        closedLidSleepTimer?.invalidate(); closedLidSleepTimer = nil
+        for o in [powerOffObserver, wakeObserver].compactMap({ $0 }) { NSWorkspace.shared.notificationCenter.removeObserver(o) }
+        powerOffObserver = nil; wakeObserver = nil
         screenLock.stop(); builtInFn.stop()
         fnReaderObservers.forEach { NotificationCenter.default.removeObserver($0); NSWorkspace.shared.notificationCenter.removeObserver($0) }; fnReaderObservers = []
         flagRetryTimer?.invalidate(); flagRetryTimer = nil
         soundPlayer.stop()                        // a forced volume never outlives the process
         let wasArmed = isArmed
-        if isArmed { lock.cancel(); effect.stop() }
-        brightness.restoreIfNeeded(reason: "quit")
+        // Quitting ends the arm: a closed Mac it held locks, then sleeps once the flag and the lock are gone,
+        // as at any other end of an arm behind the lid (`disarm`). Not while macOS logs out or shuts down.
+        let release = wasArmed && !poweringOff
+            ? ClosedLidRelease.decide(lidClosed: lidObserver?.isClosed, externalDisplay: externalDisplay, battery: battery.current)
+            : .nothing
+        if isArmed { effect.stop() }
+        if release == .lockAndSleep { log.log("quit with the lid closed; locking the session"); lock.requestLock("closed-lid") }
+        brightness.restoreIfNeeded(reason: "quit")   // the panel stays dark until the lid opens
 
         // The flag goes first, while the sleep lock still holds, as in `disarm`. Clearing it with the lid shut
         // makes the kernel evaluate the clamshell inside the same call, and powerd's own closed-display
@@ -297,6 +325,11 @@ final class KoffeeLidController {
             releaseSleepLock()
             power?.releaseAssertions()
             state = .idle
+        }
+        if release == .lockAndSleep, let power {
+            let deadline = ProcessInfo.processInfo.systemUptime + ClosedLidRelease.lockWaitSeconds
+            while !LidReopenLockController.isScreenLocked, ProcessInfo.processInfo.systemUptime < deadline { Thread.sleep(forTimeInterval: 0.1) }
+            log.log("quit with the lid closed: " + power.sleepNow())
         }
 
         lidAngleObserver?.removeConsumer("gesture")
@@ -424,6 +457,7 @@ final class KoffeeLidController {
         if source != .activity { mode = target }   // the auto level never touches the manual mode
         lastModeChange = ProcessInfo.processInfo.systemUptime
         state = (lidObserver.isClosed == true) ? .armedClosed : .armedWaitingClose
+        if state == .armedClosed { reopenLock.armedWhileClosed() }
         armSource = source                        // before refreshGestureSampling: gestureWanted reads it
         gesture.reset()
         refreshGestureSampling()
@@ -436,14 +470,23 @@ final class KoffeeLidController {
         return .allowed
     }
 
-    func disarm(reason: String, source: ArmSource? = nil) {
+    /// Ends the session. With the lid closed the Mac does what a closed MacBook does without KoffeeLid, and
+    /// locked: the session locks first, the panel stays dark, and the Mac sleeps once the flag and the sleep lock
+    /// are gone, unless macOS's closed-display mode keeps it running (`ClosedLidRelease`). A lock already asked
+    /// for is never taken back, and the next reopen locks too (`ReopenLockDecision.heldClosed`).
+    /// `macOSSleeps`: the Mac is already going to sleep, so no sleep is asked for.
+    func disarm(reason: String, source: ArmSource? = nil, macOSSleeps: Bool = false) {
         guard isStarted else { log.log("ignored disarm(\(reason)) before start"); return }
         guard isArmed else { return }
-        if lock.cancel() { log.log("pending lid-open lock cancelled (\(reason))") }
         reopenWatch = nil
-        reopenLock.clear()
         gestureHold.clear()
         effect.stop()
+        let release = ClosedLidRelease.decide(lidClosed: lidObserver.isClosed, externalDisplay: externalDisplay, battery: battery.current)
+        switch release {
+        case .lockAndSleep: log.log("arm ends with the lid closed (\(reason)); locking the session"); lock.requestLock("closed-lid")
+        case .closedDisplayMode: log.log("arm ends with the lid closed on an external display on AC power; macOS's closed-display mode keeps the Mac running")
+        case .nothing: break
+        }
         do {
             try power.setLidSleepDisabled(false)
             flagRetryTimer?.invalidate(); flagRetryTimer = nil
@@ -467,7 +510,7 @@ final class KoffeeLidController {
         }
         releaseSleepLock()
         power.releaseAssertions()
-        brightness.restoreIfNeeded(reason: reason)
+        brightness.restoreIfNeeded(reason: reason)   // the panel stays dark until the lid opens
         mode = .off
         lastModeChange = ProcessInfo.processInfo.systemUptime
         applyCaffeinate()
@@ -478,6 +521,29 @@ final class KoffeeLidController {
         log.log("power transition protection released")
         activityPolicy.suspend(); scheduleActivityTick()   // a rail or the end of the work: no auto re-arm until the work stops and restarts
         log.log("disarmed (\(reason))")
+        if release == .lockAndSleep, !macOSSleeps {
+            sleepClosedLid(until: ProcessInfo.processInfo.systemUptime + ClosedLidRelease.lockWaitSeconds)
+        }
+    }
+
+    /// The closed Mac whose arm just ended sleeps once macOS reports the session locked, or at `deadline`;
+    /// not if the lid opened, an arm came back or closed-display mode took over in between.
+    private func sleepClosedLid(until deadline: TimeInterval) {
+        closedLidSleepTimer?.invalidate(); closedLidSleepTimer = nil
+        guard !isArmed, ClosedLidRelease.decide(lidClosed: lidObserver.isClosed, externalDisplay: externalDisplay, battery: battery.current) == .lockAndSleep else {
+            log.log("closed-lid sleep not needed any more (the lid opened, an arm came back or an external display on AC power took over)")
+            return
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        if LidReopenLockController.isScreenLocked || now >= deadline {
+            log.log("closed-lid sleep: " + power.sleepNow() + (LidReopenLockController.isScreenLocked ? "" : " (the lock was not confirmed yet)"))
+            return
+        }
+        let t = Timer(timeInterval: 0.25, repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.sleepClosedLid(until: deadline) }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        closedLidSleepTimer = t
     }
 
     /// Armed + screen on holds the display assertion for the whole session; the user-activity tickle
@@ -493,10 +559,10 @@ final class KoffeeLidController {
         switch t {
         case .closed:
             closedLidReminder.lidClosed(now: ProcessInfo.processInfo.systemUptime)
+            reopenLock.lidClosed(armed: isArmed)
             guard isArmed else { return }
             state = .armedClosed
             reopenWatch = nil
-            reopenLock.clear()
             refreshGestureSampling()
             effect.stop()
             applyCaffeinate()
@@ -507,8 +573,9 @@ final class KoffeeLidController {
                 closedLidReminder.soundPlayed(now: ProcessInfo.processInfo.systemUptime)
             }
         case .opened:
-            guard isArmed else { brightness.restoreIfNeeded(reason: "lid opened"); return }
             brightness.restoreIfNeeded(reason: "lid opened")
+            // A lid KoffeeLid kept awake while closed locks on opening even if the arm ended behind it.
+            guard isArmed || reopenLock.heldClosed else { return }
             // macOS reports a display that vanished behind a closed lid only after the lid-open
             // notification (see `ReopenLockDecision`), so read the topology live before anything —
             // the effect, the lock — depends on `standingBy`. An unreadable list keeps the cache.
@@ -527,10 +594,12 @@ final class KoffeeLidController {
                 if !standingBy, !gestureHold.isHolding { effect.gateToStartAngle = true; effect.start() }
                 log.log("lid opened; arm stands (\(mode.rawValue)\(autoArmed ? ", auto-armed" : ""))")
             }
-            if reopenLock.lidOpened(standingBy: standingBy, now: ProcessInfo.processInfo.systemUptime) { lock.requestLock() }
-            else { log.log("lid opened on an external display; no lock") }
+            if reopenLock.lidOpened(externalDisplay: externalDisplay, now: ProcessInfo.processInfo.systemUptime) {
+                if !isArmed { log.log("lid opened after the arm ended behind it; locking") }
+                lock.requestLock()
+            } else { log.log("lid opened on an external display; no lock") }
             // A lid that reopens on an already locked screen gets no lock edge: read the state now.
-            applyGestureHold(gestureHold.observed(locked: screenLock.isLocked))
+            if isArmed { applyGestureHold(gestureHold.observed(locked: screenLock.isLocked)) }
         }
     }
 
@@ -618,6 +687,12 @@ final class KoffeeLidController {
         guard external != externalDisplay else { return }
         externalDisplay = external
         defer { refreshGestureSampling(); refreshStatusItem() }
+        // It was already gone while the lid was closed and macOS only says so now: the session the reopen left
+        // unlocked had been sitting behind a closed lid with no display at all. Owed armed or not.
+        if !external, reopenLock.externalDisplayGone(lidOpen: lidObserver.isClosed != true, now: ProcessInfo.processInfo.systemUptime) {
+            log.log("the external display was already gone when the lid opened; locking after all")
+            lock.requestLock()
+        }
         guard isArmed else { return }
         if external {
             log.log("external display connected while armed; standing by (kernel flag kept)")
@@ -632,12 +707,6 @@ final class KoffeeLidController {
         } else {
             log.log("external display disconnected; lid behaviours active again")
             if state == .armedWaitingClose { effect.gateToStartAngle = true; effect.start() }
-            // It was already gone while the lid was closed and macOS only says so now: the session the
-            // reopen left unlocked had been sitting behind a closed lid with no display at all.
-            if reopenLock.externalDisplayGone(lidOpen: lidObserver.isClosed != true, now: ProcessInfo.processInfo.systemUptime) {
-                log.log("the external display was already gone when the lid opened; locking after all")
-                lock.requestLock()
-            }
         }
     }
 
@@ -710,7 +779,7 @@ final class KoffeeLidController {
         }
         if kind == .lidSleepOverride { log.log("lid-sleep override repeated too often; giving up the hold") }
         log.log("armed session interrupted by external software sleep" + (reason.map { " (\($0))" } ?? ""))
-        disarm(reason: "external sleep")
+        disarm(reason: "external sleep", macOSSleeps: true)
         lastSafetyStop = SafetyStop(reason: .externalSleep, at: Date())
         NotificationsController.shared.post(id: "extsleep", title: L("KoffeeLid disarmed"), body: L("Another app or automation put your Mac to sleep while KoffeeLid was armed. Check your charging, scheduling, and automation settings before trying again."))
     }

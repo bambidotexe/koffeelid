@@ -24,4 +24,12 @@ final class LidObserver {
             onLog?("lid state notification: \(closed ? "closed" : "open") unchanged from baseline; ignored")
         }
     }
+
+    /// Reads the lid again at `reason` (a wake), in case its notification was lost across a sleep; quiet unless
+    /// the lid changed.
+    func recheck(_ reason: String) {
+        guard let closed = power.readLidClosed(), let t = filter.feed(isClosed: closed) else { return }
+        onLog?("lid state on \(reason): \(t == .closed ? "open -> closed" : "closed -> open")")
+        onTransition?(t)
+    }
 }
