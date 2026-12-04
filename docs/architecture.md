@@ -175,7 +175,7 @@ The launch and quit clears are conditional because other lid-sleep utilities dri
 | Sleep behind the arm | `SleepInterruptionMonitor` | `NSWorkspace.willSleepNotification` while armed | `handleExternalSleep` (`SleepInterruptionPolicy`) |
 | Screen lock | `ScreenLockObserver` | `com.apple.screenIsLocked` / `…Unlocked`, `CGSessionCopyCurrentDictionary` | `applyGestureHold` |
 | Hot keys | `HotKeyController` | Carbon `RegisterEventHotKey` | `setMode` via `ModeCycle.nextOnShortcut` |
-| Status item | `StatusItemController` (`MugShape`; the auto-armed cup's badges from `ActivityIcons`; the charger's bolt, a template SF Symbol tinted like the bar) | `NSStatusItem` | `buildMenu`, `ModeCycle.nextOnRightClick` |
+| Status item | `StatusItemController` (`MugShape`; the badges of the work in progress from `ActivityIcons`, on any armed cup; the charger's bolt, a template SF Symbol tinted like the bar, in its own view) | `NSStatusItem` | `buildMenu`, `ModeCycle.nextOnRightClick` |
 | CLI | `CommandServer` | `DistributedNotificationCenter`, `dev.rubens.koffeelid.command` | `perform(_, source: .cli)` |
 | Activity | `ActivityMonitor` | journal tail, kqueue, registry reads | `handleActivity` |
 | Local input | `LocalInputMonitor` | `CGEventSource.secondsSinceLastEventType`, polled every 2 s during a hold-off | `checkLocalInput` |

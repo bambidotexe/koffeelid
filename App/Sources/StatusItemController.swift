@@ -6,7 +6,7 @@ final class StatusItemController: NSObject {
     var onRightClick: (() -> Void)?
     var menuProvider: (() -> NSMenu)?
     /// What the bar shows: the empty cup, the armed cup, the round-eyed cup, or (auto: an activity arm,
-    /// which the menu still lists as Off) the armed cup wearing the badges of the apps at work.
+    /// which the menu still lists as Off) the armed cup. Every armed cup wears the badges of the apps at work.
     enum State {
         case off, auto, armed, caffeinate
         var glyph: MugShape.State {
@@ -14,10 +14,12 @@ final class StatusItemController: NSObject {
         }
     }
     var state: State = .off { didSet { render() } }
-    /// The app icons the auto-armed cup wears, front first; every other state ignores them.
+    /// The app icons of the work holding the auto level, front first: worn by every armed cup, whoever chose
+    /// its mode, so the bar always says when an agent or a command keeps the Mac armed.
     var badges: [NSImage] = [] { didSet { render() } }
-    /// The mode is the charger's (Armed + screen on, set by plugging in): the cup wears a bolt where the app
-    /// badges go. The bolt is a template image and takes the bar's tint, as the cup does.
+    /// The mode is the charger's (Armed + screen on, set by plugging in): the cup wears a bolt off its top-right
+    /// corner (`chargerOrigin`), and the app badges as well while work is in progress. The bolt is a template
+    /// image and takes the bar's tint, as the cup does.
     var charger = false { didSet { if charger != oldValue { render() } } }
     /// The badges' view. App icons carry colour, which a template image cannot, and only the bar draws a
     /// template image in the tint it gives every icon on the wallpaper of the day: so the cup stays a
@@ -27,6 +29,8 @@ final class StatusItemController: NSObject {
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
     private let badgeView = BadgeView()
+    /// The charger's bolt, in its own view: a template image, tinted like the cup, which the colour badges are not.
+    private let boltView = BadgeView()
     private var frameObserver: NSObjectProtocol?
     /// The kernel flag could not be cleared; the icon turns orange until it is.
     var warning = false { didSet { render() } }
@@ -45,10 +49,12 @@ final class StatusItemController: NSObject {
         item.button?.action = #selector(clicked(_:))
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         if let button = item.button {
-            badgeView.imageScaling = .scaleNone
-            badgeView.isHidden = true
+            for view in [badgeView, boltView] {
+                view.imageScaling = .scaleNone
+                view.isHidden = true
+                button.addSubview(view)                     // the bolt last: it lies in front of a third badge
+            }
             button.clipsToBounds = false                    // the badges overflow the item rather than widen it
-            button.addSubview(badgeView)
             button.postsFrameChangedNotifications = true
             frameObserver = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: button, queue: .main) { [weak self] _ in
                 self?.layoutBadges()
@@ -69,20 +75,22 @@ final class StatusItemController: NSObject {
         switch mode { case .off: return L("Off"); case .armed: return L("Armed"); case .caffeinate: return L("Armed + screen on") }
     }
 
-    /// How many badges the cup shows now: the apps at work on the auto cup, the bolt on the charger's cup, else none.
-    private var shownBadgeCount: Int { state == .auto ? badges.count : (charger ? 1 : 0) }
+    /// How many app badges the cup shows now: the apps at work on any armed cup, none on the empty one.
+    private var shownBadgeCount: Int { state == .off ? 0 : badges.count }
 
     private func render() {
         guard let button = item.button else { return }
         let count = shownBadgeCount
-        // The charger's bolt sits clear of the cup (`chargerOrigin`): its cup is the plain one, no hole cut.
-        button.image = state == .auto && count > 0 ? Self.badgedMugImage(count: count, state: state.glyph) : Self.mugImage(state: state.glyph)
+        // The badges sit in holes cut in the cup; the charger's bolt sits clear of it (`chargerOrigin`), no hole cut.
+        button.image = count > 0 ? Self.badgedMugImage(count: count, state: state.glyph) : Self.mugImage(state: state.glyph)
         // The cup and the bolt are template images: the bar tints the cup, orange for the warning, and the bolt
         // follows it; the app badges keep their colours.
         button.contentTintColor = warning ? .systemOrange : nil
-        badgeView.image = count == 0 ? nil : state == .auto ? badgesImage(badges) : Self.chargerBadge
-        badgeView.contentTintColor = warning ? .systemOrange : .labelColor
+        badgeView.image = count == 0 ? nil : badgesImage(badges, boltCut: charger)
         badgeView.isHidden = count == 0
+        boltView.image = charger ? Self.chargerBadge : nil
+        boltView.contentTintColor = warning ? .systemOrange : .labelColor
+        boltView.isHidden = !charger
         layoutBadges()
         button.title = angleText.map { " " + $0 } ?? ""
         button.imagePosition = angleText == nil ? .imageOnly : .imageLeft
@@ -137,7 +145,7 @@ final class StatusItemController: NSObject {
         }
     }
 
-    /// The bolt as the cup's badge: `badgeSide`, a template image the badge view tints like the bar.
+    /// The bolt on the cup: `badgeSide`, a template image its view tints like the bar.
     static let chargerBadge: NSImage = {
         let image = chargerImage(side: badgeSide, ink: .black)
         image.isTemplate = true
@@ -203,7 +211,7 @@ final class StatusItemController: NSObject {
     private static var badgedCache: [String: NSImage] = [:]
 
     /// The cup of `state` with the holes of `count` badges cut (the part of each that falls on the image): a
-    /// template image, the bar tints it. The auto cup is the armed one.
+    /// template image, the bar tints it. The auto cup is the armed one, the charger's the round-eyed one.
     static func badgedMugImage(count: Int, state: MugShape.State) -> NSImage {
         let key = "\(state.rawValue)/\(count)"
         if let cached = badgedCache[key] { return cached }
@@ -218,50 +226,70 @@ final class StatusItemController: NSObject {
         return image
     }
 
-    /// The bolt sits where the front badge would, `chargerShift` pt further right: clear of the cup by about
-    /// 1.3 pt, so the charger's cup is the plain round-eyed one with nothing cut.
-    static let chargerShift: CGFloat = 2
-    /// The bottom-left of the bolt's image, in the cup image's coordinates, as `badgeLayout(count:).origin`.
-    static var chargerOrigin: NSPoint {
-        let front = badgeLayout(count: 1).origin
-        return NSPoint(x: front.x + chargerShift, y: front.y)
-    }
+    /// The bottom-left of the bolt's `badgeSide` square, in the cup image's coordinates, as
+    /// `badgeLayout(count:).origin`: off the cup's top-right corner, above the handle, clear of the cup by about
+    /// 1.35 pt. The glyph fills 4.25 × 7.25 pt of the square, 2.125 pt in from its left and 0.625 pt up from its
+    /// bottom: its left edge lies 2 pt inside the cup's right edge and its top 1.5 pt above the image, as the
+    /// front badge's bottom lies 1.5 pt below it. Two badges stay clear of it; a third stacks behind it.
+    static let chargerOrigin = NSPoint(x: 18.375, y: 11.625)
 
     /// The badges alone, the first in front, each in its hole: laid over the cup at `badgeLayout(count:).origin`.
-    static func badgesImage(_ badges: [NSImage]) -> NSImage {
+    /// Under the charger's bolt (`boltCut`), the bolt's outline grown by `badgeKnockout` is cut from them, as a
+    /// badge cuts the ones behind it.
+    static func badgesImage(_ badges: [NSImage], boltCut: Bool) -> NSImage {
         let layout = badgeLayout(count: badges.count)
         let frames = layout.frames.map { $0.offsetBy(dx: -layout.origin.x, dy: -layout.origin.y) }
         let size = frames.reduce(NSRect.null) { $0.union($1) }.size
+        let bolt = NSRect(x: chargerOrigin.x - layout.origin.x, y: chargerOrigin.y - layout.origin.y, width: badgeSide, height: badgeSide)
         return NSImage(size: size, flipped: false) { _ in
             MugShape.drawBadges(badges, frames: frames, knockout: badgeKnockout)
+            if boltCut { cutOutline(of: chargerBadge, in: bolt, knockout: badgeKnockout) }
             return true
         }
     }
 
+    /// Clears whatever is drawn under `glyph` laid in `frame` and `knockout` pt around its own outline: the
+    /// glyph is stamped out on two rings of offsets around it, so the hole keeps the glyph's shape.
+    private static func cutOutline(of glyph: NSImage, in frame: NSRect, knockout: CGFloat) {
+        var offsets = [NSPoint.zero]
+        for ring in [knockout / 2, knockout] {
+            for i in 0..<32 {
+                let a = CGFloat(i) * .pi / 16
+                offsets.append(NSPoint(x: cos(a) * ring, y: sin(a) * ring))
+            }
+        }
+        for o in offsets { glyph.draw(in: frame.offsetBy(dx: o.x, dy: o.y), from: .zero, operation: .destinationOut, fraction: 1) }
+    }
+
     /// The last badges image, kept while the same icons are asked for again (`render` runs on every angle
     /// sample while the angle is shown).
-    private var badged: (badges: [NSImage], image: NSImage)?
-    private func badgesImage(_ badges: [NSImage]) -> NSImage {
-        if let b = badged, b.badges.count == badges.count, zip(b.badges, badges).allSatisfy({ $0 === $1 }) { return b.image }
-        let image = Self.badgesImage(badges)
-        badged = (badges, image)
+    private var badged: (badges: [NSImage], boltCut: Bool, image: NSImage)?
+    private func badgesImage(_ badges: [NSImage], boltCut: Bool) -> NSImage {
+        if let b = badged, b.boltCut == boltCut, b.badges.count == badges.count, zip(b.badges, badges).allSatisfy({ $0 === $1 }) { return b.image }
+        let image = Self.badgesImage(badges, boltCut: boltCut)
+        badged = (badges, boltCut, image)
         return image
     }
 
-    /// Puts the badge view where the button draws its image, so the icons land in the holes cut for them.
+    /// Puts the badge view and the bolt view where the button draws its image, so the icons land in the holes
+    /// cut for them and the bolt off the cup's corner.
     private func layoutBadges() {
-        guard let button = item.button, !badgeView.isHidden, let image = badgeView.image else { return }
+        guard let button = item.button, !badgeView.isHidden || !boltView.isHidden else { return }
         var imageRect = (button.cell as? NSButtonCell)?.imageRect(forBounds: button.bounds) ?? .zero
         if imageRect.isEmpty, let cup = button.image {
             imageRect = NSRect(x: (button.bounds.width - cup.size.width) / 2, y: (button.bounds.height - cup.size.height) / 2,
                                width: cup.size.width, height: cup.size.height)
         }
         // `origin` is measured from the cup image's bottom-left; the button's coordinates run from its top.
-        let origin = state == .auto ? Self.badgeLayout(count: shownBadgeCount).origin : Self.chargerOrigin
-        let y = button.isFlipped ? imageRect.maxY - origin.y - image.size.height : imageRect.minY + origin.y
-        badgeView.frame = NSRect(x: imageRect.minX + origin.x, y: y, width: image.size.width, height: image.size.height)
-        // The badges overflow the item into its margin; the bar's views around the button clip to their
-        // bounds, and would cut the back of a stack, so none of them clips while badges show.
+        func place(_ view: NSImageView, at origin: NSPoint) {
+            guard !view.isHidden, let image = view.image else { return }
+            let y = button.isFlipped ? imageRect.maxY - origin.y - image.size.height : imageRect.minY + origin.y
+            view.frame = NSRect(x: imageRect.minX + origin.x, y: y, width: image.size.width, height: image.size.height)
+        }
+        place(badgeView, at: Self.badgeLayout(count: shownBadgeCount).origin)
+        place(boltView, at: Self.chargerOrigin)
+        // The badges and the bolt overflow the item into its margin; the bar's views around the button clip to
+        // their bounds, and would cut the back of a stack, so none of them clips while either shows.
         var view: NSView? = button
         while let v = view, v.window?.contentView != v { v.clipsToBounds = false; view = v.superview }
     }

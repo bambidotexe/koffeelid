@@ -1090,7 +1090,8 @@ final class KoffeeLidController {
     }
 
     private func refreshStatusItem() {
-        // The glyph is the one place the auto-arm shows: a manual arm (any other source) always wins over it.
+        // The cup's eyes are the manual mode's, the closed-eyes auto cup when only the auto level arms; the badges
+        // of the work holding that level show on whichever cup is armed.
         statusItem.state = mode != .off ? (mode == .caffeinate ? .caffeinate : .armed) : (isArmed && autoArmed ? .auto : .off)
         statusItem.badges = ActivityIcons.icons(for: currentAutoBadges())
         statusItem.charger = chargerHoldsMode

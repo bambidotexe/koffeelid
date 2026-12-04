@@ -307,9 +307,12 @@ overhang and drop are the constants beside it). The icons themselves, which carr
 (`badgesImage`, `MugShape.drawBadges`) in a view laid over the button on the image's own rect (`layoutBadges`,
 run at every render and every change of the button's frame), which lets clicks through. The item keeps the
 plain cup's size, so the cup never moves: the badges overflow it, to the right and below, into the item's own
-margin and the bar's. The charger's cup is the plain round-eyed one, nothing cut in it: the bolt
-(`chargerBadge`, a template image) lies in the same view where the front badge would, `chargerShift` (2 pt)
-further right (`chargerOrigin`), clear of the cup by about 1.3 pt. The icons come from `ActivityIcons` (the system's icon for the app, cropped to its rounded square so it fills the
+margin and the bar's. Every armed cup wears the badges (`shownBadgeCount`): `badgedMugImage` cuts their holes
+in the armed or the round-eyed cup alike. The charger's bolt (`chargerBadge`, a template image) is a third
+layer, its own view laid after the badges' (`boltView`), at `chargerOrigin`: off the cup's top-right corner,
+above the handle, clear of the cup by about 1.35 pt, nothing cut in the cup. Two badges stay clear of it; under
+it the badges image has the bolt's outline cut, grown by the knock-out (`badgesImage(_:boltCut:)`), so a third
+badge stacks behind it. The icons come from `ActivityIcons` (the system's icon for the app, cropped to its rounded square so it fills the
 badge, cached per app), the apps from `ActivityBadge` in Core.
 
 **The app icon** is `App/Resources/AppIcon.icon`, an Icon Composer document (Xcode ships Icon Composer.app
