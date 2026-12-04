@@ -54,7 +54,8 @@ Format: **Symptom** / **Why** (on current macOS, for this app) / **What the code
 ### Clearing a flag you did not set
 - **Symptom.** Another lid-sleep utility, or a second KoffeeLid build, silently stops keeping the Mac awake.
 - **Why.** One shared bit, no per-client tracking.
-- **What the code does.** The launch clear needs a stale pid file or brightness-recovery file; the quit clear
+- **What the code does.** The launch clear needs a stale pid file or a brightness-recovery file still marked dark
+  (`BrightnessRecovery.leftDark`: a clean exit can leave one released, its restore pending); the quit clear
   needs `wasArmed || flagClearPending || power.lidSleepDisabled`; `AppDelegate` exits a duplicate instance
   before `start()`.
 - **Do not** make those clears unconditional.
@@ -169,6 +170,22 @@ Format: **Symptom** / **Why** (on current macOS, for this app) / **What the code
 - **What the code does.** `handleLid(.opened)` re-reads the display list before anything uses `standingBy`, and
   `ReopenLockDecision` keeps a skipped lock pending for 2 s.
 - **Do not** trust a cached topology at a lid transition.
+
+### A brightness set on a panel that is off is lost, and reported as done
+- **Symptom.** On a dock, the lid opens on a built-in panel at zero or nearly, though the log says
+  `built-in display brightness restored`.
+- **Why.** Behind a lid closed on an external display, macOS takes the built-in panel off the online list. The
+  panel was darkened while it was still on (the lid closed off the dock, the dock was plugged in later), and
+  the restore came while it was off: at a disarm with the lid still shut (seen in the log), or at the lid-open
+  notification, which can come before macOS has the panel back on.
+  `DisplayServicesSetBrightness` returns 0 for a display that is not there (measured: 0 for a made-up display
+  id, while `DisplayServicesGetBrightness` returns 1000 for it), so the record was deleted and the panel came
+  back at the zero it had been given.
+- **What the code does.** `InternalDisplayBrightnessController` sets the level only on the online built-in
+  panel and keeps `display-brightness-recovery.json` until the panel has read the level back for a second
+  (`BrightnessRestore`), looking again every 0.5 s for 10 s and at every display change. A darkening in between
+  keeps the saved level, since the panel then reads dark.
+- **Do not** trust `DisplayServicesSetBrightness`'s result, or read a panel's level when it is not online.
 
 ### A lid that reopens on a locked screen posts no lock edge
 - **What the code does.** `handleLid(.opened)` reads `CGSSessionScreenIsLocked` directly after requesting the

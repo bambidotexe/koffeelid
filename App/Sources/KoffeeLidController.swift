@@ -107,9 +107,10 @@ final class KoffeeLidController {
         // Only a previous instance that died without cleaning up can have left the kernel
         // flag set; another KoffeeLid build may legitimately own it right now, so clearing
         // it unconditionally would disarm a running sibling. Both markers are read before
-        // this instance writes its own pid file / brightness recovery file.
+        // this instance writes its own pid file / brightness recovery file. A brightness record counts only
+        // while it says the panel was dark on purpose: a clean exit can leave one with its restore still pending.
         let stalePidFile = FileManager.default.fileExists(atPath: AppSupport.pidFileURL.path)
-        let staleBrightness = FileManager.default.fileExists(atPath: AppSupport.brightnessRecoveryURL.path)
+        let staleBrightness = BrightnessRecovery.leftDark(try? Data(contentsOf: AppSupport.brightnessRecoveryURL))
         if stalePidFile || staleBrightness {
             do { try power.setLidSleepDisabled(false); log.log("launch: unclean previous exit detected; kernel lid-sleep flag cleared (recovery)") }
             catch { log.log("launch: kernel lid-sleep flag clear FAILED (\(error))") }
@@ -180,7 +181,11 @@ final class KoffeeLidController {
         }
 
         externalDisplay = displays.current.standsBy
-        displays.onChange = { [weak self] t in self?.remindIfClosed(.displaysChanged); self?.handleDisplays(t) }; displays.start()
+        displays.onChange = { [weak self] t in
+            self?.remindIfClosed(.displaysChanged); self?.handleDisplays(t)
+            self?.brightness.displaysChanged()   // the built-in panel may be back, with a restore waiting for it
+        }
+        displays.start()
         screenLock.onChange = { [weak self] locked in
             guard let self else { return }
             applyGestureHold(gestureHold.observed(locked: locked))

@@ -141,8 +141,8 @@ and calls `setMode`, `perform`, `resetEverything`, `sleepLockRuleChanged`.
   does; then releases the sleep lock and the assertions; removes the pid file. The order matters: clearing the
   flag with the lid shut makes the kernel evaluate the clamshell at once, and only the lock stops that
   evaluation from starting a sleep (`docs/pitfalls.md` § Sleep and the kernel flag).
-- `start()`: opens the root domain; clears the flag only when a stale pid file or brightness-recovery file
-  proves an unclean exit; releases a marked sleep lock; restores a saved brightness; writes the pid file,
+- `start()`: opens the root domain; clears the flag only when a stale pid file or a brightness-recovery file
+  still marked dark (`BrightnessRecovery.leftDark`) proves an unclean exit; releases a marked sleep lock; restores a saved brightness; writes the pid file,
   registers and kickstarts the watchdog; wires every collaborator; starts the activity monitor last, after
   `isStarted`, so a relaunch can re-arm from the replayed journal at once.
 
@@ -150,7 +150,7 @@ and calls `setMode`, `perform`, `resetEverything`, `sleepLockRuleChanged`.
 
 | Moment | Code | Condition |
 |---|---|---|
-| Launch | `start()` | only with a stale `koffeelid.pid` or `display-brightness-recovery.json` |
+| Launch | `start()` | only with a stale `koffeelid.pid` or a `display-brightness-recovery.json` still marked dark |
 | Arm | `arm()` | always sets |
 | Re-apply | `reapplyFlag(reason:)` | armed, and `AppleClamshellCausesSleep` does not read `No` |
 | Lid-sleep override | `handleExternalSleep()` | armed; sets again immediately |
@@ -184,7 +184,9 @@ The launch and quit clears are conditional because other lid-sleep utilities dri
 Who creates and releases what: `PowerManager` owns the root-domain connection, the kernel flag and the four
 assertions (`acquireAssertions`/`releaseAssertions`; `keepDisplayOn` and `tickleUserActivity` are properties
 whose setters create and release). `SleepLock` owns `pmset disablesleep` and its marker file.
-`InternalDisplayBrightnessController` owns the panel brightness and its recovery file. `BuiltInFnKeyReader`
+`InternalDisplayBrightnessController` owns the panel brightness and its recovery file, and finishes a restore
+by itself: it keeps the file until the online panel has held the level (`BrightnessRestore`), looking again on
+a timer and when the coordinator passes on a display change. `BuiltInFnKeyReader`
 owns the open HID device of the built-in keyboard.
 `LidReopenLockController` owns the lock retry chain. The coordinator decides when; they never decide.
 
@@ -606,7 +608,7 @@ fetch or an unpacking that ends after the session it belonged to is dropped by a
 |---|---|---|
 | `koffeelid.pid` | app | pid line, executable path line; removed on clean quit |
 | `relaunch-history.json` | watchdog | relaunch timestamps for `CrashLoopGuard` |
-| `display-brightness-recovery.json` | app | display id and brightness before darkening; removed on restore |
+| `display-brightness-recovery.json` | app | display id and brightness before darkening, `released` once only the restore is left; removed once the panel has held the level |
 | `sleep-lock` | app | pid of the instance that engaged `pmset disablesleep 1` |
 | `activity.jsonl`, `activity.1.jsonl` | hook binary; rotated by the app | one JSON event per line, snake_case keys |
 | `diagnostics.log`, `diagnostics.1.log`, `diagnostics.lock` | app and watchdog (`DiagnosticFileWriter`, `flock`) | timestamped lines, rotated at 256 KB |

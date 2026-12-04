@@ -14,6 +14,7 @@
 ## Display & lock
 - [ ] Lid close while armed → `built-in display brightness set to zero`, recovery JSON written
 - [ ] Lid open → brightness back to previous, recovery JSON removed, Lock Screen shown, `lid-open lock confirmed`
+- [ ] On a dock: close the lid off the dock while armed (`built-in display brightness set to zero`), plug the dock in with the lid still closed, open the lid → `built-in display brightness restored (lid opened)` once the panel is back (after `built-in display brightness restore waiting: the panel is off (lid opened)` if it was not yet), the panel at its previous level; the same with Off chosen from the menu on the external display before opening → `… restore waiting: the panel is off (menu)`, then restored when the lid opens
 - [ ] Kill the app (`kill -9`) while dark, relaunch → `built-in display brightness restored (launch recovery)` shown in log
 - [ ] Relaunch after a `kill -9` shows `launch: unclean previous exit detected; kernel lid-sleep flag cleared (recovery)` in the log
 

@@ -301,8 +301,14 @@ Auto-Arm). Setting up any of the five hooks from that page or from the onboardin
 | Event while armed | What happens |
 |---|---|
 | Lid closes | the effect stops; the built-in panel's brightness goes to zero (previous level saved first; fallback `pmset displaysleepnow`); the lid-close sound plays if enabled (below); Armed + screen on stops declaring user activity |
-| Lid opens | brightness restored; the display list is re-read; the screen locks (`SACLockScreenImmediate`, retried after 0.5, 1, 2, 4 and 8 s until macOS reports the session locked, then a notification if it never does); the effect is prepared again; the arm stands |
+| Lid opens | brightness restored (below); the display list is re-read; the screen locks (`SACLockScreenImmediate`, retried after 0.5, 1, 2, 4 and 8 s until macOS reports the session locked, then a notification if it never does); the effect is prepared again; the arm stands |
 | Lid opens, not armed | a saved brightness is restored |
+
+A saved brightness goes back whenever the panel no longer has to be dark: the lid opens, the arm ends, the app
+quits or launches. It counts as back only once the built-in panel is on and has read the saved level (or
+brighter) for a second; until then the level stays saved and is tried again every half second for 10 s and at every display
+change. Behind a lid closed on an external display the panel is off, so the level waits for the lid to open
+there, and a darkening in between keeps it.
 
 The lock on reopen is not a preference.
 
